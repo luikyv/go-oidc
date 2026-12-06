@@ -459,11 +459,14 @@ func TestHandleUserInfoRequest(t *testing.T) {
 			validateErr: func(t *testing.T, err error) {
 				t.Helper()
 				var oidcErr goidc.Error
-				if errors.As(err, &oidcErr) {
-					t.Fatalf("expected internal error, got goidc.Error %v", oidcErr)
+				if !errors.As(err, &oidcErr) {
+					t.Fatalf("expected goidc.Error, got %v", err)
 				}
-				if got := err.Error(); got != "could not load the client for the active token: not found" {
-					t.Fatalf("error = %q, want %q", got, "could not load the client for the active token: not found")
+				if oidcErr.Code != goidc.ErrorCodeInvalidToken {
+					t.Fatalf("error code = %s, want %s", oidcErr.Code, goidc.ErrorCodeInvalidToken)
+				}
+				if !errors.Is(err, goidc.ErrNotFound) {
+					t.Fatalf("expected the error to wrap goidc.ErrNotFound, got %v", err)
 				}
 			},
 		},

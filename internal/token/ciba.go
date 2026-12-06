@@ -196,7 +196,7 @@ func sendClientNotification(ctx oidc.Context, client *goidc.Client, session *goi
 func generateCIBAToken(ctx oidc.Context, req request) (response, error) {
 	c, err := client.Authenticated(ctx, client.AuthnContextToken)
 	if err != nil {
-		return response{}, fmt.Errorf("invalid client authentication: %w", err)
+		return response{}, err
 	}
 
 	if req.authReqID == "" {

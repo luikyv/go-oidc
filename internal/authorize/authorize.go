@@ -53,7 +53,14 @@ func initAuth(ctx oidc.Context, req request) error {
 		return c, nil
 	}()
 	if err != nil {
-		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client_id", fmt.Errorf("could not load the client: %w", err))
+		var oidcErr goidc.Error
+		if errors.As(err, &oidcErr) {
+			return err
+		}
+		if errors.Is(err, goidc.ErrNotFound) {
+			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client_id", fmt.Errorf("could not load the client: %w", err))
+		}
+		return fmt.Errorf("could not load the client: %w", err)
 	}
 
 	// Check that the client is allowed to call the authorization endpoint.
@@ -242,6 +249,9 @@ func continueAuth(ctx oidc.Context, id string) error {
 
 	c, err := client.Client(ctx, as.ClientID)
 	if err != nil {
+		if errors.Is(err, goidc.ErrNotFound) {
+			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", fmt.Errorf("could not load the client for the authentication session: %w", err))
+		}
 		return fmt.Errorf("could not load the client for the authentication session: %w", err)
 	}
 
@@ -375,10 +385,8 @@ func authenticate(ctx oidc.Context, as *goidc.AuthnSession, c *goidc.Client) err
 }
 
 func federationClient(ctx oidc.Context, req request) (*goidc.Client, error) {
-	jwksIsUsed := ctx.JAREnabled && req.RequestObject != ""
-	if !jwksIsUsed {
-		return nil, goidc.WrapError(goidc.ErrorCodeAccessDenied, "access denied",
-			errors.New("automatic federation registration requires a signed request object"))
+	if !ctx.JAREnabled || req.RequestObject == "" {
+		return nil, goidc.WrapError(goidc.ErrorCodeAccessDenied, "access denied", errors.New("automatic federation registration requires a signed request object"))
 	}
 
 	c, err := federation.Client(ctx, req.ClientID, &federation.Options{
@@ -390,8 +398,7 @@ func federationClient(ctx oidc.Context, req request) (*goidc.Client, error) {
 	// TODO: Validate the jar alg for the client.
 
 	if !slices.Contains(c.ClientRegistrationTypes, goidc.ClientRegistrationTypeAutomatic) {
-		return nil, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid request",
-			errors.New("the client is not registered for automatic federation registration"))
+		return nil, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid request", errors.New("the client is not registered for automatic federation registration"))
 	}
 
 	return c, nil

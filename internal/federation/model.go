@@ -114,7 +114,7 @@ func (chain trustChain) resolve(ctx oidc.Context) (entityStatement, error) {
 	// [OpenID Fed 1.0 §6.1.4.2] The resolution must start by applying the metadata in the first sub statement to the subject config.
 	config.Metadata, err = chain.firstSubordinateStatement().Metadata.Merge(config.Metadata)
 	if err != nil {
-		return entityStatement{}, err
+		return entityStatement{}, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", err)
 	}
 
 	var policy metadataPolicy
@@ -160,11 +160,11 @@ func (chain trustChain) resolve(ctx oidc.Context) (entityStatement, error) {
 
 		policy, err = policy.Merge(*subStatement.MetadataPolicy)
 		if err != nil {
-			return entityStatement{}, err
+			return entityStatement{}, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", err)
 		}
 
 		if err := policy.Validate(); err != nil {
-			return entityStatement{}, err
+			return entityStatement{}, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", err)
 		}
 	}
 
@@ -181,7 +181,11 @@ func (chain trustChain) resolve(ctx oidc.Context) (entityStatement, error) {
 	}
 
 	config.TrustAnchor = chain.trustAnchorConfig().Issuer
-	return policy.Apply(ctx, config)
+	config, err = policy.Apply(ctx, config)
+	if err != nil {
+		return entityStatement{}, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", err)
+	}
+	return config, nil
 }
 
 // matchesNamespace checks if an entity ID matches a namespace constraint.

@@ -895,11 +895,11 @@ func TestInitAuth(t *testing.T) {
 				if err != nil {
 					t.Fatalf("could not parse redirect url: %v", err)
 				}
-				if redirectURL.Query().Get("error") != string(goidc.ErrorCodeInvalidRequest) {
-					t.Errorf("error = %q, want %q", redirectURL.Query().Get("error"), goidc.ErrorCodeInvalidRequest)
+				if redirectURL.Query().Get("error") != string(goidc.ErrorCodeInvalidAuthDetails) {
+					t.Errorf("error = %q, want %q", redirectURL.Query().Get("error"), goidc.ErrorCodeInvalidAuthDetails)
 				}
-				if redirectURL.Query().Get("error_description") != "invalid verifiable credentials request" {
-					t.Errorf("error_description = %q, want %q", redirectURL.Query().Get("error_description"), "invalid verifiable credentials request")
+				if redirectURL.Query().Get("error_description") != "invalid authorization details" {
+					t.Errorf("error_description = %q, want %q", redirectURL.Query().Get("error_description"), "invalid authorization details")
 				}
 
 				sessions := oidctest.AuthnSessions(t, ctx)
@@ -1193,7 +1193,7 @@ func TestInitAuth(t *testing.T) {
 				}
 				return ctx, nil, req
 			},
-			wantErr: goidc.ErrorCodeInvalidClient,
+			wantErr: goidc.ErrorCodeAccessDenied,
 			validate: func(t *testing.T, ctx oidc.Context, _ *goidc.Client, _ request) {
 				clients := oidctest.Clients(t, ctx)
 				if len(clients) != 0 {
@@ -1217,7 +1217,7 @@ func TestInitAuth(t *testing.T) {
 				}
 				return ctx, nil, req
 			},
-			wantErr: goidc.ErrorCodeInvalidClient,
+			wantErr: goidc.ErrorCodeInvalidRequest,
 			validate: func(t *testing.T, ctx oidc.Context, _ *goidc.Client, _ request) {
 				clients := oidctest.Clients(t, ctx)
 				if len(clients) != 0 {

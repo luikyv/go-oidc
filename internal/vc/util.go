@@ -239,7 +239,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 				ids, _ := detail["credential_identifiers"].([]string)
 				return detail.Type() == goidc.AuthDetailTypeOpenIDCredential && slices.Contains(ids, string(req.CredentialIdentifier))
 			}) {
-				return response{}, goidc.Errorf(goidc.ErrorCodeInvalidRequest, "credential_identifier %q was not granted to this access token", req.CredentialIdentifier)
+				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_identifier was not granted to this access token", fmt.Errorf("credential_identifier %q was not granted to this access token", req.CredentialIdentifier))
 			}
 		}
 
@@ -250,11 +250,11 @@ func issue(ctx oidc.Context, req request) (response, error) {
 
 			config, ok := ctx.VCISelfConfigurations[req.CredentialConfigurationID]
 			if !ok {
-				return response{}, goidc.Errorf(goidc.ErrorCodeInvalidRequest, "credential_configuration_id %q is not a known credential configuration", req.CredentialConfigurationID)
+				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_configuration_id is not a known credential configuration", fmt.Errorf("credential_configuration_id %q is not a known credential configuration", req.CredentialConfigurationID))
 			}
 
 			if !slices.Contains(strings.Fields(tokenInfo.Scopes), config.Scope.ID) {
-				return response{}, goidc.Errorf(goidc.ErrorCodeInvalidRequest, "the scope required by credential_configuration_id %q was not granted to this access token", req.CredentialConfigurationID)
+				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "the scope required by credential_configuration_id was not granted to this access token", fmt.Errorf("the scope required by credential_configuration_id %q was not granted to this access token", req.CredentialConfigurationID))
 			}
 		}
 
@@ -289,7 +289,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 			}
 
 			if len(req.Proofs.JWT) > ctx.VCISelfBatchSize {
-				return response{}, goidc.Errorf(goidc.ErrorCodeInvalidCredentialRequest, "proofs.jwt has %d entries, which exceeds the batch_size limit of %d", len(req.Proofs.JWT), ctx.VCISelfBatchSize)
+				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidCredentialRequest, "proofs.jwt exceeds the batch_size limit", fmt.Errorf("proofs.jwt has %d entries, which exceeds the batch_size limit of %d", len(req.Proofs.JWT), ctx.VCISelfBatchSize))
 			}
 
 			if len(req.Proofs.DIVP) != 0 {
@@ -312,7 +312,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 
 				proofHeader := parsedProof.Headers[0]
 				if proofHeader.ExtraHeaders["typ"] != jwtTypeProofJWT {
-					return response{}, goidc.Errorf(goidc.ErrorCodeInvalidRequest, "the proof jwt \"typ\" header must be %q", jwtTypeProofJWT)
+					return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt \"typ\" header must be \""+jwtTypeProofJWT+"\"")
 				}
 
 				var proofKey crypto.PublicKey
@@ -411,7 +411,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 				NotificationID: notificationID,
 			})
 			if err != nil {
-				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "could not issue the credential", err)
+				return response{}, fmt.Errorf("could not issue the credential: %w", err)
 			}
 			credentials = append(credentials, cred)
 		} else {
@@ -422,7 +422,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 					ProofKey:       &proofKey,
 				})
 				if err != nil {
-					return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "could not issue the credential", err)
+					return response{}, fmt.Errorf("could not issue the credential: %w", err)
 				}
 				credentials = append(credentials, cred)
 			}
@@ -551,7 +551,7 @@ func deferredCredential(ctx oidc.Context, req deferredRequest) (response, error)
 				NotificationID: notificationID,
 			})
 			if err != nil {
-				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "could not issue the credential", err)
+				return response{}, fmt.Errorf("could not issue the credential: %w", err)
 			}
 			credentials = append(credentials, cred)
 		} else {
@@ -562,7 +562,7 @@ func deferredCredential(ctx oidc.Context, req deferredRequest) (response, error)
 					ProofKey:       &proofKey,
 				})
 				if err != nil {
-					return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "invalid request")
+					return response{}, fmt.Errorf("could not issue the credential: %w", err)
 				}
 				credentials = append(credentials, cred)
 			}
@@ -682,15 +682,15 @@ func validateResponseEncryption(ctx oidc.Context, enc *credentialResponseEncrypt
 	}
 
 	if enc.JWK.Algorithm == "" || !slices.Contains(ctx.VCISelfResponseEncKeyAlgs, goidc.KeyEncryptionAlgorithm(enc.JWK.Algorithm)) {
-		return goidc.Errorf(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.jwk algorithm %q is not supported", enc.JWK.Algorithm)
+		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.jwk algorithm is not supported", fmt.Errorf("credential_response_encryption.jwk algorithm %q is not supported", enc.JWK.Algorithm))
 	}
 
 	if !slices.Contains(ctx.VCISelfResponseEncContentAlgs, enc.ContentEncAlg) {
-		return goidc.Errorf(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.enc %q is not supported", enc.ContentEncAlg)
+		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.enc is not supported", fmt.Errorf("credential_response_encryption.enc %q is not supported", enc.ContentEncAlg))
 	}
 
 	if ctx.VCISelfResponseEncCompressionEnabled && enc.ZipAlg != "" && !slices.Contains(ctx.VCISelfResponseEncCompressionAlgs, enc.ZipAlg) {
-		return goidc.Errorf(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.zip %q is not supported", enc.ZipAlg)
+		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.zip is not supported", fmt.Errorf("credential_response_encryption.zip %q is not supported", enc.ZipAlg))
 	}
 
 	return nil
@@ -725,7 +725,10 @@ type offerResponse struct {
 func offer(ctx oidc.Context, id string) (offerResponse, error) {
 	offer, err := ctx.VCOffer(id)
 	if err != nil {
-		return offerResponse{}, err
+		if errors.Is(err, goidc.ErrNotFound) {
+			return offerResponse{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid credential offer id", err)
+		}
+		return offerResponse{}, fmt.Errorf("could not load the credential offer: %w", err)
 	}
 
 	return offerResponse{

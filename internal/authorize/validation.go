@@ -576,7 +576,11 @@ func validateVerifiableCredentialsAsOptional(ctx oidc.Context, params goidc.Auth
 		Details:   params.AuthDetails,
 		Resources: params.Resources,
 	}); err != nil {
-		return wrapRedirectionError(goidc.ErrorCodeInvalidRequest, "invalid verifiable credentials request", params, err)
+		var oidcErr goidc.Error
+		if errors.As(err, &oidcErr) {
+			return wrapRedirectionError(oidcErr.Code, oidcErr.Description, params, err)
+		}
+		return fmt.Errorf("could not resolve verifiable credential metadata: %w", err)
 	}
 
 	return nil

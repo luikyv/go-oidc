@@ -53,7 +53,7 @@ func handleExplicitRegistration(ctx oidc.Context) {
 	case contentTypeEntityStatementJWT:
 		signedStatement, err := io.ReadAll(ctx.Request.Body)
 		if err != nil {
-			ctx.WriteError(fmt.Errorf("could not read the entity statement: %w", err))
+			ctx.WriteError(goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid request", fmt.Errorf("could not read the entity statement: %w", err)))
 			return
 		}
 		entityStatement, regErr = registerEntityConfiguration(ctx, string(signedStatement))

@@ -41,6 +41,9 @@ func handleUserInfoRequest(ctx oidc.Context) (response, error) {
 
 	c, err := client.Client(ctx, tokenInfo.ClientID)
 	if err != nil {
+		if errors.Is(err, goidc.ErrNotFound) {
+			return response{}, goidc.WrapError(goidc.ErrorCodeInvalidToken, "invalid token", fmt.Errorf("could not load the client for the active token: %w", err))
+		}
 		return response{}, fmt.Errorf("could not load the client for the active token: %w", err)
 	}
 

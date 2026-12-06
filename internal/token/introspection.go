@@ -90,7 +90,10 @@ func Introspect(ctx oidc.Context, tkn string, c *goidc.Client) (goidc.TokenInfo,
 
 		grant, err := ctx.Grant(token.GrantID)
 		if err != nil {
-			return goidc.TokenInfo{}, nil, fmt.Errorf("could not fetch the grant for token introspection: %w", err)
+			if !errors.Is(err, goidc.ErrNotFound) {
+				return goidc.TokenInfo{}, nil, fmt.Errorf("could not fetch the grant for token introspection: %w", err)
+			}
+			return goidc.TokenInfo{IsActive: false}, nil, nil
 		}
 
 		if grant.RevokedAt != 0 {
