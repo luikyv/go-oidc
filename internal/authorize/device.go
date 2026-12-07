@@ -120,6 +120,9 @@ func authenticateDevice(ctx oidc.Context, as *goidc.AuthnSession) error {
 
 	c, err := client.Client(ctx, as.ClientID)
 	if err != nil {
+		if errors.Is(err, goidc.ErrNotFound) {
+			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", fmt.Errorf("could not load the client for the device session: %w", err))
+		}
 		return fmt.Errorf("could not load the client for the device session: %w", err)
 	}
 

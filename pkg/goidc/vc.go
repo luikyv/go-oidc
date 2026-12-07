@@ -187,6 +187,8 @@ type VCIssuanceOptions struct {
 	ProofKey *JSONWebKey
 }
 
+// VCIssueCredentialFunc issues a credential. Return an [Error] to reject the
+// request with that error code; any other error results in an internal error.
 type VCIssueCredentialFunc func(context.Context, *Grant, VCIssuanceOptions) (string, error)
 
 type VCNotificationEventType string

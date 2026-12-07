@@ -226,7 +226,7 @@ func validatePKCE(ctx oidc.Context, req request, grant *goidc.Grant) error {
 			return goidc.WrapError(goidc.ErrorCodeInvalidGrant, "invalid code_verifier", errors.New("the code_verifier does not match the SHA-256 code_challenge"))
 		}
 	default:
-		return goidc.WrapError(goidc.ErrorCodeInvalidGrant, "invalid code_verifier", fmt.Errorf("pkce method %s is not supported", method))
+		return fmt.Errorf("pkce method %s is not supported", method)
 	}
 
 	return nil

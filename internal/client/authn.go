@@ -124,8 +124,7 @@ func ExtractID(ctx oidc.Context) (string, error) {
 	// All the client IDs present must be equal.
 	for _, id := range ids {
 		if id != ids[0] {
-			return "", goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-				errors.New("the request contains conflicting client identifiers"))
+			return "", goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("the request contains conflicting client identifiers"))
 		}
 	}
 
@@ -137,7 +136,7 @@ func ExtractID(ctx oidc.Context) (string, error) {
 func Authenticated(ctx oidc.Context, authnCtx AuthnContext) (*goidc.Client, error) {
 	id, err := ExtractID(ctx)
 	if err != nil {
-		return nil, goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
+		return nil, err
 	}
 
 	c, err := Client(ctx, id)
@@ -149,7 +148,7 @@ func Authenticated(ctx oidc.Context, authnCtx AuthnContext) (*goidc.Client, erro
 	}
 
 	if err := Authenticate(ctx, c, authnCtx); err != nil {
-		return nil, goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
+		return nil, err
 	}
 
 	return c, nil
@@ -157,8 +156,7 @@ func Authenticated(ctx oidc.Context, authnCtx AuthnContext) (*goidc.Client, erro
 
 func Authenticate(ctx oidc.Context, c *goidc.Client, authnCtx AuthnContext) error {
 	if !slices.Contains(ctx.AuthnMethods, c.TokenAuthnMethod) {
-		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			errors.New("the client's authentication method is not supported"))
+		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("the client's authentication method is not supported"))
 	}
 
 	switch c.TokenAuthnMethod {
@@ -179,8 +177,7 @@ func Authenticate(ctx oidc.Context, c *goidc.Client, authnCtx AuthnContext) erro
 	case goidc.AuthnMethodAttestationJWT:
 		return authenticateAttestationJWT(ctx, c, authnCtx)
 	default:
-		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			errors.New("the client's authentication method is not supported"))
+		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("the client's authentication method is not supported"))
 	}
 }
 
@@ -249,6 +246,8 @@ func authenticatePrivateKeyJWT(ctx oidc.Context, c *goidc.Client, authnCtx Authn
 
 	jwk, err := JWKMatchingHeader(ctx, c, parsedAssertion.Headers[0])
 	if err != nil {
+		// Deliberate remap: client authentication must answer invalid_client
+		// even when loading the keys fails with invalid_client_metadata.
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
 	}
 
@@ -328,14 +327,12 @@ func authnSigAlgs(c *goidc.Client, authnCtx AuthnContext, algs []goidc.Signature
 func assertion(ctx oidc.Context) (string, error) {
 	assertionType := ctx.Request.PostFormValue(formPostParamAssertionType)
 	if assertionType != string(goidc.AssertionTypeJWTBearer) {
-		return "", goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			errors.New("client_assertion_type must be urn:ietf:params:oauth:client-assertion-type:jwt-bearer"))
+		return "", goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("client_assertion_type must be urn:ietf:params:oauth:client-assertion-type:jwt-bearer"))
 	}
 
 	assertion := ctx.Request.PostFormValue(formPostParamAssertion)
 	if assertion == "" {
-		return "", goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			errors.New("client_assertion is required"))
+		return "", goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("client_assertion is required"))
 	}
 
 	return assertion, nil
@@ -400,7 +397,9 @@ func authenticateSelfSignedTLSCert(ctx oidc.Context, c *goidc.Client) error {
 	jwk, err := func() (goidc.JSONWebKey, error) {
 		jwks, err := JWKS(ctx, c)
 		if err != nil {
-			return goidc.JSONWebKey{}, fmt.Errorf("could not load the client JWKS: %w", err)
+			// Deliberate remap: client authentication must answer invalid_client
+			// even when loading the keys fails with invalid_client_metadata.
+			return goidc.JSONWebKey{}, goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", fmt.Errorf("could not load the client JWKS: %w", err))
 		}
 
 		certSHA256 := sha256.Sum256(cert.Raw)
@@ -431,8 +430,7 @@ func authenticateSelfSignedTLSCert(ctx oidc.Context, c *goidc.Client) error {
 
 func authenticateTLSCert(ctx oidc.Context, c *goidc.Client) error {
 	if c.ID != ctx.Request.PostFormValue(formPostParamID) {
-		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			errors.New("the client_id does not match the authenticated client"))
+		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("the client_id does not match the authenticated client"))
 	}
 
 	cert, err := ctx.ClientCert()
@@ -443,17 +441,14 @@ func authenticateTLSCert(ctx oidc.Context, c *goidc.Client) error {
 	switch {
 	case c.TLSSubjectDistinguishedName != "":
 		if c.TLSSubjectDistinguishedName != cert.Subject.String() {
-			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-				errors.New("the client certificate subject distinguished name does not match"))
+			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("the client certificate subject distinguished name does not match"))
 		}
 	case c.TLSSubjectAlternativeName != "":
 		if !slices.Contains(cert.DNSNames, c.TLSSubjectAlternativeName) {
-			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-				errors.New("the client certificate subject alternative name does not match"))
+			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("the client certificate subject alternative name does not match"))
 		}
 	default:
-		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			errors.New("the client is missing TLS authentication metadata"))
+		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("the client is missing TLS authentication metadata"))
 	}
 
 	return nil
@@ -487,8 +482,7 @@ func authenticateAttestationJWT(ctx oidc.Context, c *goidc.Client, authnCtx Auth
 				return issuer, nil
 			}
 		}
-		return goidc.AttestationIssuer{}, goidc.WrapError(goidc.ErrorCodeInvalidClient,
-			"invalid client", errors.New("unknown attestation issuer"))
+		return goidc.AttestationIssuer{}, goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("unknown attestation issuer"))
 	}()
 	if err != nil {
 		return err

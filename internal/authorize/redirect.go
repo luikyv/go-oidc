@@ -114,8 +114,9 @@ func createJARMResponse(ctx oidc.Context, c *goidc.Client, redirectParams respon
 
 	jwk, err := client.JWKByAlg(ctx, c, string(c.JARMKeyEncAlg))
 	if err != nil {
-		return "", goidc.WrapError(goidc.ErrorCodeInvalidRequest,
-			"could not fetch the client encryption jwk for jarm", err)
+		// Any failure resolving the client's encryption key (including
+		// invalid_client_metadata from fetching its JWKS) is reported as invalid_request.
+		return "", goidc.WrapError(goidc.ErrorCodeInvalidRequest, "could not fetch the client encryption jwk for jarm", err)
 	}
 
 	contentEncAlg := ctx.JARMContentEncAlgs[0]

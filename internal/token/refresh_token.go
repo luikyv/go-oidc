@@ -25,7 +25,10 @@ func generateRefreshToken(ctx oidc.Context, req request) (response, error) {
 
 	grant, err := ctx.RefreshGrantByRefreshToken(req.refreshToken)
 	if err != nil {
-		return response{}, goidc.WrapError(goidc.ErrorCodeInvalidGrant, "invalid grant", fmt.Errorf("could not load the grant by refresh token: %w", err))
+		if !errors.Is(err, goidc.ErrNotFound) {
+			return response{}, fmt.Errorf("could not load the grant by refresh token: %w", err)
+		}
+		return response{}, goidc.WrapError(goidc.ErrorCodeInvalidGrant, "invalid grant", err)
 	}
 
 	if !slices.Contains(c.GrantTypes, goidc.GrantRefreshToken) {

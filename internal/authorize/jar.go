@@ -110,8 +110,9 @@ func jarFromRequestObject(ctx oidc.Context, reqObject string, c *goidc.Client, o
 	// Verify that the key ID belongs to the client.
 	jwk, err := client.JWKMatchingHeader(ctx, c, parsedToken.Headers[0])
 	if err != nil {
-		return request{}, goidc.WrapError(goidc.ErrorCodeInvalidRequestObject,
-			"invalid request object", fmt.Errorf("could not resolve the client public key for the request object header: %w", err))
+		// Any failure resolving the client's keys (including invalid_client_metadata
+		// from fetching its JWKS) is reported as invalid_request_object here.
+		return request{}, goidc.WrapError(goidc.ErrorCodeInvalidRequestObject, "invalid request object", fmt.Errorf("could not resolve the client public key for the request object header: %w", err))
 	}
 
 	var claims jwt.Claims

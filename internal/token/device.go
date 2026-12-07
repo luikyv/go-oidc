@@ -30,7 +30,7 @@ func generateDeviceCodeToken(ctx oidc.Context, req request) (response, error) {
 	grant, err := ctx.GrantByDeviceCode(req.deviceCode)
 	if err != nil {
 		if !errors.Is(err, goidc.ErrNotFound) {
-			return response{}, goidc.WrapError(goidc.ErrorCodeInvalidGrant, "invalid grant", fmt.Errorf("could not load the grant by device code: %w", err))
+			return response{}, fmt.Errorf("could not load the grant by device code: %w", err)
 		}
 
 		as, sessionErr := ctx.DeviceSessionByDeviceCode(req.deviceCode)

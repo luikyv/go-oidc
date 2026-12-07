@@ -40,7 +40,10 @@ func initLogout(ctx oidc.Context, req request) error {
 		return &goidc.Client{}, nil
 	}()
 	if err != nil {
-		return err
+		if errors.Is(err, goidc.ErrNotFound) {
+			return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid request", fmt.Errorf("could not load the client: %w", err))
+		}
+		return fmt.Errorf("could not load the client: %w", err)
 	}
 
 	if err := validateRequest(ctx, req, c); err != nil {

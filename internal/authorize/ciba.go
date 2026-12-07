@@ -49,6 +49,8 @@ func initBackAuth(ctx oidc.Context, req request) (cibaResponse, error) {
 			// Verify that the key ID belongs to the client.
 			jwk, err := client.JWKByKeyID(ctx, c, parsedToken.Headers[0].KeyID)
 			if err != nil {
+				// Any failure resolving the client's keys (including invalid_client_metadata
+				// from fetching its JWKS) is reported as an invalid request object here.
 				return nil, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid request object", fmt.Errorf("could not resolve the client public key for kid %q: %w", parsedToken.Headers[0].KeyID, err))
 			}
 

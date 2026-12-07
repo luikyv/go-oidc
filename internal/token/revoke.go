@@ -104,7 +104,10 @@ func Revoke(ctx oidc.Context, tkn string, c *goidc.Client) error {
 
 		grant, err := ctx.Grant(token.GrantID)
 		if err != nil {
-			return fmt.Errorf("could not fetch grant: %w", err)
+			if !errors.Is(err, goidc.ErrNotFound) {
+				return fmt.Errorf("could not fetch grant: %w", err)
+			}
+			return nil
 		}
 
 		grant.RevokedAt = timeutil.TimestampNow()

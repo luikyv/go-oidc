@@ -100,8 +100,7 @@ func Client(ctx oidc.Context, id string, opts *Options) (*goidc.Client, error) {
 		}
 
 		if chain.subjectConfig().Subject != id {
-			return nil, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain",
-				errors.New("the trust chain subject does not match the client identifier"))
+			return nil, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", errors.New("the trust chain subject does not match the client identifier"))
 		}
 
 		return resolveClient(ctx, chain)
@@ -132,7 +131,8 @@ func resolveClient(ctx oidc.Context, chain trustChain) (*goidc.Client, error) {
 	}
 
 	if err := client.Resolve(ctx, config.Metadata.OpenIDClient); err != nil {
-		return nil, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid client metadata", err)
+		// Remapped from invalid_client_metadata, which is a DCR code and not valid at the federation registration or authorization endpoints.
+		return nil, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid client metadata", fmt.Errorf("could not resolve the federation client metadata: %w", err))
 	}
 
 	c := &goidc.Client{
@@ -267,8 +267,7 @@ func buildTrustChain(ctx oidc.Context, entityConfig entityStatement) (trustChain
 
 func buildTrustChainFromConfig(ctx oidc.Context, entityConfig entityStatement, entityMap map[string]struct{}) (trustChain, error) {
 	if entityConfig.AuthorityHints == nil {
-		return nil, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain",
-			errors.New("authority_hints is required to build a trust chain"))
+		return nil, goidc.NewError(goidc.ErrorCodeInvalidTrustChain, "authority_hints is required to build a trust chain")
 	}
 
 	var errs error
@@ -276,7 +275,7 @@ func buildTrustChainFromConfig(ctx oidc.Context, entityConfig entityStatement, e
 		branchMap := maps.Clone(entityMap)
 
 		if _, exists := branchMap[authorityID]; exists {
-			errs = errors.Join(errs, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", ErrCircularDependency))
+			errs = errors.Join(errs, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "circular dependency detected in trust chain", ErrCircularDependency))
 			continue
 		}
 		branchMap[authorityID] = struct{}{}
@@ -294,7 +293,8 @@ func buildTrustChainFromConfig(ctx oidc.Context, entityConfig entityStatement, e
 		errs = errors.Join(errs, err)
 	}
 
-	return nil, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", errs)
+	// Every branch failed, so the per-branch errors (which may carry other codes) are reported together as one invalid trust chain.
+	return nil, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", fmt.Errorf("could not build a trust chain for %s: %w", entityConfig.Subject, errs))
 }
 
 func buildTrustChainBranch(ctx oidc.Context, entityConfig entityStatement, authorityConfig entityStatement, entityMap map[string]struct{}) (trustChain, error) {
@@ -347,7 +347,7 @@ func fetchAuthorityConfiguration(ctx oidc.Context, id string) (entityStatement, 
 func fetchEntityConfiguration(ctx oidc.Context, id string) (entityStatement, error) {
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, id+federationEndpointPath, nil)
 	if err != nil {
-		return entityStatement{}, fmt.Errorf("could not create the federation entity configuration request for %q: %w", id, err)
+		return entityStatement{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid entity identifier", fmt.Errorf("could not create the federation entity configuration request for %q: %w", id, err))
 	}
 	signedStatement, err := fetchEntityStatement(ctx, r)
 	if err != nil {
@@ -388,7 +388,7 @@ func fetchSubordinateStatement(ctx oidc.Context, sub string, authority entitySta
 
 	signedStatement, err := fetchEntityStatement(ctx, r)
 	if err != nil {
-		return entityStatement{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "could not fetch subordinate statement", err)
+		return entityStatement{}, fmt.Errorf("could not fetch the subordinate statement about %s from %s: %w", sub, authority.Issuer, err)
 	}
 
 	return parseSubordinateStatement(ctx, signedStatement, parseOptions{
@@ -462,7 +462,8 @@ func parseTrustChain(ctx oidc.Context, chainStatements []string) (trustChain, er
 
 	originalTrustAnchorConfig, err := fetchAuthorityConfiguration(ctx, lastStatement.Issuer)
 	if err != nil {
-		return nil, goidc.WrapError(goidc.ErrorCodeInvalidTrustAnchor, "invalid trust anchor", err)
+		// Any failure to obtain the anchor the caller's chain points to is reported as invalid_trust_anchor.
+		return nil, goidc.WrapError(goidc.ErrorCodeInvalidTrustAnchor, "invalid trust anchor", fmt.Errorf("could not fetch the trust anchor configuration for %s: %w", lastStatement.Issuer, err))
 	}
 	// [OpenID Fed §4] The trust anchor's entity configuration may be omitted.
 	if lastStatement.Subject != lastStatement.Issuer {
@@ -472,6 +473,7 @@ func parseTrustChain(ctx oidc.Context, chainStatements []string) (trustChain, er
 		// The trust anchor's config is in the chain. Verify that it was signed by the original trust anchor's JWKS.
 		trustAnchorConfig, err := parseAuthorityConfiguration(ctx, chainStatements[len(chainStatements)-1])
 		if err != nil {
+			// The statements come from a caller-supplied chain, so parse errors (invalid_request) are reported as invalid_trust_chain here and below.
 			return nil, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", err)
 		}
 
@@ -705,7 +707,7 @@ func parseEntityStatement(ctx oidc.Context, signedStatement string, opts parseOp
 
 		chainHeader, err := parseTrustChain(ctx, chainStrings)
 		if err != nil {
-			return entityStatement{}, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", err)
+			return entityStatement{}, fmt.Errorf("could not parse the trust_chain header: %w", err)
 		}
 
 		if chainHeader.subjectConfig().Subject != statement.Subject {
@@ -816,7 +818,8 @@ func parseTrustMark(ctx oidc.Context, signedMark string, opts parseTrustMarkOpti
 
 	trustMarkIssuer, chain, err := resolve(ctx, mark.Issuer)
 	if err != nil {
-		return trustMark{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid trust mark", err)
+		// An issuer that cannot be resolved makes the trust mark itself invalid, whatever the inner code was.
+		return trustMark{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid trust mark", fmt.Errorf("could not resolve the trust mark issuer %s: %w", mark.Issuer, err))
 	}
 
 	var claims jwt.Claims
