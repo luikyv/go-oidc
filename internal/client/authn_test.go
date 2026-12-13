@@ -1535,7 +1535,9 @@ func setUpAttestationAuthn(t *testing.T) (
 	issuerJWKS := goidc.JSONWebKeySet{Keys: []goidc.JSONWebKey{issuerKey.Public()}}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(issuerJWKS)
+		if err := json.NewEncoder(w).Encode(issuerJWKS); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 

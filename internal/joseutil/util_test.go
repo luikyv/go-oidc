@@ -1,6 +1,7 @@
 package joseutil_test
 
 import (
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"fmt"
@@ -112,7 +113,7 @@ func TestOpaqueDecrypter_RSA_OAEP(t *testing.T) {
 		Decrypter: rsaKey,
 	}
 
-	jwe, err := jose.ParseEncrypted(
+	jwe, err := jose.ParseEncryptedCompact(
 		encrypted,
 		[]goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP},
 		[]goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128CBCHS256},
@@ -145,7 +146,7 @@ func TestOpaqueDecrypter_RSA_OAEP_256(t *testing.T) {
 		Decrypter: rsaKey,
 	}
 
-	jwe, err := jose.ParseEncrypted(
+	jwe, err := jose.ParseEncryptedCompact(
 		encrypted,
 		[]goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP256},
 		[]goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128CBCHS256},
@@ -231,6 +232,11 @@ func TestKeyUsage(t *testing.T) {
 		{
 			name: "es256_algorithm",
 			key:  goidc.JSONWebKey{Algorithm: string(goidc.SigAlgES256)},
+			want: goidc.KeyUsageSignature,
+		},
+		{
+			name: "ml_dsa_65_algorithm",
+			key:  goidc.JSONWebKey{Algorithm: string(goidc.SigAlgMLDSA65)},
 			want: goidc.KeyUsageSignature,
 		},
 		{
@@ -344,7 +350,7 @@ func TestEncrypt(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	jwe, err := jose.ParseEncrypted(
+	jwe, err := jose.ParseEncryptedCompact(
 		encryptedStr,
 		[]goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP},
 		[]goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128CBCHS256},
@@ -431,5 +437,55 @@ func TestIsJWE(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+func TestSign_MLDSA(t *testing.T) {
+	testCases := []struct {
+		alg    goidc.SignatureAlgorithm
+		params mldsa.Parameters
+	}{
+		{goidc.SigAlgMLDSA44, mldsa.MLDSA44()},
+		{goidc.SigAlgMLDSA65, mldsa.MLDSA65()},
+		{goidc.SigAlgMLDSA87, mldsa.MLDSA87()},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(string(testCase.alg), func(t *testing.T) {
+			key, err := mldsa.GenerateKey(testCase.params)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			signers := map[string]jose.SigningKey{
+				"key": {Algorithm: testCase.alg, Key: key},
+				"opaque": {Algorithm: testCase.alg, Key: &joseutil.OpaqueSigner{
+					ID:        "mldsa-key",
+					Algorithm: testCase.alg,
+					Signer:    key,
+				}},
+			}
+			for name, signer := range signers {
+				t.Run(name, func(t *testing.T) {
+					jws, err := joseutil.Sign(map[string]any{"sub": "test"}, signer, nil)
+					if err != nil {
+						t.Fatalf("unexpected error: %v", err)
+					}
+
+					parsed, err := jwt.ParseSigned(jws, []goidc.SignatureAlgorithm{testCase.alg})
+					if err != nil {
+						t.Fatalf("unexpected error parsing JWS: %v", err)
+					}
+
+					var got map[string]any
+					if err := parsed.Claims(key.PublicKey(), &got); err != nil {
+						t.Fatalf("unexpected error extracting claims: %v", err)
+					}
+					if got["sub"] != "test" {
+						t.Errorf("sub = %v, want test", got["sub"])
+					}
+				})
+			}
+		})
 	}
 }

@@ -818,7 +818,7 @@ endpoint path.
 
 When creating a `provider.Provider`, a JWKS function must be provided. This function returns the keys used for signing and encryption. It should typically return both private and public key material.
 
-Every algorithm configured for the provider must have a corresponding JWK in the JWKS.
+Every algorithm configured for the provider must have a corresponding JWK in the JWKS. ML-DSA (`goidc.SigAlgMLDSA44`, `goidc.SigAlgMLDSA65`, `goidc.SigAlgMLDSA87`) is supported with `crypto/mldsa` keys.
 
 ```go
 key, _ := rsa.GenerateKey(rand.Reader, 2048)

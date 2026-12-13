@@ -130,7 +130,7 @@ func TestJWT_NonCanonical(t *testing.T) {
 	ctx := oidc.Context{
 		Request: &http.Request{Header: map[string][]string{}},
 	}
-	ctx.Request.Header.Set("dpOp", "dpop_jwt")
+	ctx.Request.Header.Set("DPoP", "dpop_jwt")
 
 	// When.
 	dpopJWT, ok := dpop.JWT(ctx)
@@ -168,7 +168,7 @@ func TestJWT_MoreThanOneValue(t *testing.T) {
 		Request: &http.Request{Header: map[string][]string{}},
 	}
 	ctx.Request.Header.Add(goidc.HeaderDPoP, "dpop_jwt")
-	ctx.Request.Header.Add("dpOp", "dpop_jwt")
+	ctx.Request.Header.Add("DPoP", "dpop_jwt")
 
 	// When.
 	_, ok := dpop.JWT(ctx)

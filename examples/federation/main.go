@@ -304,7 +304,7 @@ func httpClientFunc() goidc.HTTPClientFunc {
 			},
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
-				Dial: func(network, addr string) (net.Conn, error) {
+				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 					// Forward requests to localhost.
 					if addr == clientIDURL.Hostname()+":443" || addr == trustAnchorIDURL.Hostname()+":443" {
 						addr = "127.0.0.1:443"

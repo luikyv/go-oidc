@@ -728,7 +728,10 @@ func TestResolve(t *testing.T) {
 				c, _ := oidctest.NewClient(t)
 
 				srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					data, _ := json.Marshal(c.RedirectURIs)
+					data, err := json.Marshal(c.RedirectURIs)
+					if err != nil {
+						t.Error(err)
+					}
 					_, _ = w.Write(data)
 				}))
 				t.Cleanup(srv.Close)
@@ -748,7 +751,10 @@ func TestResolve(t *testing.T) {
 				c, _ := oidctest.NewClient(t)
 				srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					// Serve a different redirect URI than the client's.
-					data, _ := json.Marshal([]string{"https://unrelated.example.com/cb"})
+					data, err := json.Marshal([]string{"https://unrelated.example.com/cb"})
+					if err != nil {
+						t.Error(err)
+					}
 					_, _ = w.Write(data)
 				}))
 				t.Cleanup(srv.Close)

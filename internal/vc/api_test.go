@@ -159,7 +159,10 @@ func TestHandleNotification(t *testing.T) {
 			mux := http.NewServeMux()
 			RegisterHandlers(mux, ctx.Configuration)
 
-			body, _ := json.Marshal(test.body)
+			body, err := json.Marshal(test.body)
+			if err != nil {
+				t.Fatal(err)
+			}
 			req := httptest.NewRequest(http.MethodPost, "/notification", bytes.NewReader(body))
 			req.Header.Set("Authorization", "Bearer access_token")
 
@@ -234,7 +237,10 @@ func TestHandleDeferredCredential(t *testing.T) {
 			mux := http.NewServeMux()
 			RegisterHandlers(mux, ctx.Configuration)
 
-			body, _ := json.Marshal(map[string]string{"transaction_id": "txn_id"})
+			body, err := json.Marshal(map[string]string{"transaction_id": "txn_id"})
+			if err != nil {
+				t.Fatal(err)
+			}
 			req := httptest.NewRequest(
 				http.MethodPost,
 				ctx.EndpointPrefix+ctx.VCISelfDeferredCredentialEndpoint,
