@@ -2,9 +2,6 @@ package client
 
 import (
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec
 	"crypto/sha256"
 	"encoding/json"
@@ -37,6 +34,7 @@ var allAsymmetricAlgs = []goidc.SignatureAlgorithm{
 	goidc.SigAlgRS256, goidc.SigAlgRS384, goidc.SigAlgRS512,
 	goidc.SigAlgES256, goidc.SigAlgES384, goidc.SigAlgES512,
 	goidc.SigAlgPS256, goidc.SigAlgPS384, goidc.SigAlgPS512,
+	goidc.SigAlgMLDSA44, goidc.SigAlgMLDSA65, goidc.SigAlgMLDSA87,
 }
 
 type AuthnContext string
@@ -717,14 +715,10 @@ func comparePublicKeys(k1 any, k2 any) bool {
 		return false
 	}
 
-	switch key1 := k1.(type) {
-	case ed25519.PublicKey:
-		return key1.Equal(key2)
-	case *ecdsa.PublicKey:
-		return key1.Equal(key2)
-	case *rsa.PublicKey:
-		return key1.Equal(key2)
-	default:
+	key1, ok := k1.(interface{ Equal(crypto.PublicKey) bool })
+	if !ok {
 		return false
 	}
+
+	return key1.Equal(key2)
 }

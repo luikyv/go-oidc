@@ -13,19 +13,22 @@ import (
 type SignatureAlgorithm = jose.SignatureAlgorithm
 
 const (
-	SigAlgNone  SignatureAlgorithm = "none"
-	SigAlgHS256 SignatureAlgorithm = jose.HS256
-	SigAlgHS384 SignatureAlgorithm = jose.HS384
-	SigAlgHS512 SignatureAlgorithm = jose.HS512
-	SigAlgRS256 SignatureAlgorithm = jose.RS256
-	SigAlgRS384 SignatureAlgorithm = jose.RS384
-	SigAlgRS512 SignatureAlgorithm = jose.RS512
-	SigAlgES256 SignatureAlgorithm = jose.ES256
-	SigAlgES384 SignatureAlgorithm = jose.ES384
-	SigAlgES512 SignatureAlgorithm = jose.ES512
-	SigAlgPS256 SignatureAlgorithm = jose.PS256
-	SigAlgPS384 SignatureAlgorithm = jose.PS384
-	SigAlgPS512 SignatureAlgorithm = jose.PS512
+	SigAlgNone    SignatureAlgorithm = "none"
+	SigAlgHS256   SignatureAlgorithm = jose.HS256
+	SigAlgHS384   SignatureAlgorithm = jose.HS384
+	SigAlgHS512   SignatureAlgorithm = jose.HS512
+	SigAlgRS256   SignatureAlgorithm = jose.RS256
+	SigAlgRS384   SignatureAlgorithm = jose.RS384
+	SigAlgRS512   SignatureAlgorithm = jose.RS512
+	SigAlgES256   SignatureAlgorithm = jose.ES256
+	SigAlgES384   SignatureAlgorithm = jose.ES384
+	SigAlgES512   SignatureAlgorithm = jose.ES512
+	SigAlgPS256   SignatureAlgorithm = jose.PS256
+	SigAlgPS384   SignatureAlgorithm = jose.PS384
+	SigAlgPS512   SignatureAlgorithm = jose.PS512
+	SigAlgMLDSA44 SignatureAlgorithm = jose.MLDSA44
+	SigAlgMLDSA65 SignatureAlgorithm = jose.MLDSA65
+	SigAlgMLDSA87 SignatureAlgorithm = jose.MLDSA87
 )
 
 type KeyEncryptionAlgorithm = jose.KeyAlgorithm

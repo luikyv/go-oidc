@@ -55,6 +55,10 @@ func (s OpaqueSigner) Algs() []jose.SignatureAlgorithm {
 }
 
 func (s OpaqueSigner) SignPayload(payload []byte, alg jose.SignatureAlgorithm) ([]byte, error) {
+	if alg == goidc.SigAlgMLDSA44 || alg == goidc.SigAlgMLDSA65 || alg == goidc.SigAlgMLDSA87 {
+		return s.Signer.Sign(rand.Reader, payload, crypto.Hash(0))
+	}
+
 	h := hashutil.HashAlg(alg)
 	hasher := h.New()
 	hasher.Write(payload)
@@ -195,7 +199,8 @@ func KeyUsage(key goidc.JSONWebKey) goidc.KeyUsage {
 	case string(goidc.SigAlgRS256), string(goidc.SigAlgRS384), string(goidc.SigAlgRS512),
 		string(goidc.SigAlgES256), string(goidc.SigAlgES384), string(goidc.SigAlgES512),
 		string(goidc.SigAlgPS256), string(goidc.SigAlgPS384), string(goidc.SigAlgPS512),
-		string(goidc.SigAlgHS256), string(goidc.SigAlgHS384), string(goidc.SigAlgHS512):
+		string(goidc.SigAlgHS256), string(goidc.SigAlgHS384), string(goidc.SigAlgHS512),
+		string(goidc.SigAlgMLDSA44), string(goidc.SigAlgMLDSA65), string(goidc.SigAlgMLDSA87):
 		return goidc.KeyUsageSignature
 	case string(goidc.KeyEncAlgRSA15), string(goidc.KeyEncRSAOAEP), string(goidc.KeyEncRSAOAEP256):
 		return goidc.KeyUsageEncryption

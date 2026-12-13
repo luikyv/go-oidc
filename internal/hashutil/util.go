@@ -3,6 +3,7 @@ package hashutil
 import (
 	"crypto"
 	"crypto/sha256"
+	"crypto/sha3"
 	"encoding/base64"
 
 	"github.com/luikyv/go-oidc/pkg/goidc"
@@ -19,6 +20,14 @@ func Thumbprint(s string) string {
 // HalfHash generates a half-hash of a given claim using the given algorithm.
 // [goidc.SigAlgNone] is not supported.
 func HalfHash(claim string, alg goidc.SignatureAlgorithm) string {
+	// ML-DSA algorithms use SHAKE256 with a 64-byte output, as defined by the OpenID
+	// Connect Token Hash Algorithm Implementer's Guide.
+	switch alg {
+	case goidc.SigAlgMLDSA44, goidc.SigAlgMLDSA65, goidc.SigAlgMLDSA87:
+		digest := sha3.SumSHAKE256([]byte(claim), 64)
+		return base64.RawURLEncoding.EncodeToString(digest[:32])
+	}
+
 	h := HashAlg(alg).New()
 	h.Write([]byte(claim))
 	halfHashedClaim := h.Sum(nil)[:h.Size()/2]

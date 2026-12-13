@@ -59,6 +59,21 @@ func TestHalfHash(t *testing.T) {
 			alg:   goidc.SigAlgRS512,
 			want:  "DUcIk-W2a9h9Gs2qWY9Awn7XvdLoHSVKXxWj4XwyRbc",
 		},
+		{
+			input: "mldsa",
+			alg:   goidc.SigAlgMLDSA44,
+			want:  "B7RXJyiGArYfbchXI6-HG5FvNSp6qUP2wNGlavUWR1A",
+		},
+		{
+			input: "mldsa",
+			alg:   goidc.SigAlgMLDSA65,
+			want:  "B7RXJyiGArYfbchXI6-HG5FvNSp6qUP2wNGlavUWR1A",
+		},
+		{
+			input: "mldsa",
+			alg:   goidc.SigAlgMLDSA87,
+			want:  "B7RXJyiGArYfbchXI6-HG5FvNSp6qUP2wNGlavUWR1A",
+		},
 	}
 
 	for i, testCase := range testCases {
