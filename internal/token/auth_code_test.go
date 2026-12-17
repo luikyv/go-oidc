@@ -2,6 +2,7 @@ package token
 
 import (
 	"context"
+	"crypto"
 	"crypto/x509"
 	"errors"
 	"net/http"
@@ -880,8 +881,32 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 				if len(grants) != 1 {
 					t.Fatalf("len(grants) = %d, want 1", len(grants))
 				}
-				if grants[0].RevokedAt == 0 {
-					t.Fatal("expected grant to be revoked")
+				if grants[0].RevokedAt != 0 {
+					t.Fatal("expected grant not to be revoked")
+				}
+			},
+		},
+		{
+			name: "consumed auth code presented by another client",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				grant.ClientID = "different_client"
+				grant.AuthCodeConsumedAt = timeutil.TimestampNow()
+				if err := ctx.SaveGrant(grant); err != nil {
+					t.Fatalf("error while updating the grant: %v", err)
+				}
+				return ctx, req, c, grant
+			},
+			wantErr:         goidc.ErrorCodeInvalidGrant,
+			wantDescription: "invalid grant",
+			wantWrappedErr:  "the authorization code belongs to a different client",
+			validate: func(t *testing.T, ctx oidc.Context, _ response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].RevokedAt != 0 {
+					t.Fatal("expected grant not to be revoked")
 				}
 			},
 		},
@@ -900,8 +925,8 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 				if len(grants) != 1 {
 					t.Fatalf("len(grants) = %d, want 1", len(grants))
 				}
-				if grants[0].RevokedAt == 0 {
-					t.Fatal("expected grant to be revoked")
+				if grants[0].RevokedAt != 0 {
+					t.Fatal("expected grant not to be revoked")
 				}
 			},
 		},
@@ -971,5 +996,61 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 				test.validate(t, ctx, resp, c, grant)
 			}
 		})
+	}
+}
+
+func TestGenerateAuthCodeToken_ServerErrorDoesNotRevokeGrant(t *testing.T) {
+	// Given.
+	c, secret := oidctest.NewClient(t)
+	ctx := oidctest.NewContext(t)
+	ctx.AuthManager = oidctest.Manager(t, ctx)
+	ctx.StaticClients = append(ctx.StaticClients, c)
+	ctx.Request.PostForm = map[string][]string{
+		"client_id":     {c.ID},
+		"client_secret": {secret},
+	}
+	now := timeutil.TimestampNow()
+	grant := &goidc.Grant{
+		ClientID: c.ID,
+		Scopes:   goidc.ScopeOpenID.ID,
+		AuthParams: goidc.AuthorizationParameters{
+			Scopes:      goidc.ScopeOpenID.ID,
+			RedirectURI: c.RedirectURIs[0],
+		},
+		AuthCode:          "random_authz_code",
+		AuthCodeExpiresAt: now + 60,
+		Subject:           "user_id",
+		CreatedAt:         now,
+		Store:             make(map[string]any),
+	}
+	if err := ctx.SaveGrant(grant); err != nil {
+		t.Fatalf("error while creating the grant: %v", err)
+	}
+	req := request{
+		grantType:   goidc.GrantAuthorizationCode,
+		redirectURI: c.RedirectURIs[0],
+		code:        grant.AuthCode,
+	}
+	ctx.SignerFunc = func(context.Context, goidc.SignatureAlgorithm) (string, crypto.Signer, error) {
+		return "", nil, errors.New("signer unavailable")
+	}
+
+	// When.
+	_, err := generateToken(ctx, req)
+
+	// Then.
+	if err == nil {
+		t.Fatal("expected an error when the signer fails")
+	}
+	var oidcErr goidc.Error
+	if errors.As(err, &oidcErr) {
+		t.Fatalf("got client error %v, want a server error", err)
+	}
+	grants := oidctest.Grants(t, ctx)
+	if len(grants) != 1 {
+		t.Fatalf("len(grants) = %d, want 1", len(grants))
+	}
+	if grants[0].RevokedAt != 0 {
+		t.Fatal("expected grant not to be revoked")
 	}
 }
