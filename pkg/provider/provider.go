@@ -606,14 +606,25 @@ func (op *Provider) ResolveFederationEntity(ctx context.Context, id string) (goi
 //	nonZeroOrDefault(0, 100)  // returns 100
 //	nonZeroOrDefault("", "default") // returns "default"
 func nonZeroOrDefault[T any](s1 T, s2 T) T {
-	isNil := func(i any) bool {
-		return i == nil
+	v := reflect.ValueOf(&s1).Elem()
+	if v.Kind() != reflect.Interface {
+		if v.IsZero() {
+			return s2
+		}
+		return s1
 	}
 
-	if isNil(s1) || reflect.ValueOf(s1).IsZero() {
+	// An interface such as a manager is unset only when it holds nothing or a nil value.
+	// A zero-value struct with methods, like a stateless adapter, is a valid implementation.
+	if v.IsNil() {
 		return s2
 	}
-
+	switch impl := v.Elem(); impl.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
+		if impl.IsNil() {
+			return s2
+		}
+	}
 	return s1
 }
 

@@ -500,3 +500,42 @@ func TestMakeToken(t *testing.T) {
 		t.Error(diff)
 	}
 }
+
+type statelessGrantManager struct{}
+
+func (statelessGrantManager) SaveGrant(context.Context, *goidc.Grant) error { return nil }
+
+func (statelessGrantManager) Grant(context.Context, string) (*goidc.Grant, error) {
+	return nil, goidc.ErrNotFound
+}
+
+func TestNew_KeepsZeroValueManager(t *testing.T) {
+	p, err := New(Config{
+		Issuer:      "https://example.com",
+		JWKS:        func(context.Context) (goidc.JSONWebKeySet, error) { return goidc.JSONWebKeySet{}, nil },
+		IDTokenAlgs: []goidc.SignatureAlgorithm{goidc.SigAlgRS256},
+		Manager:     statelessGrantManager{},
+	})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if _, ok := p.config.GrantManager.(statelessGrantManager); !ok {
+		t.Fatalf("GrantManager = %T, want statelessGrantManager", p.config.GrantManager)
+	}
+}
+
+func TestNew_ReplacesNilPointerManager(t *testing.T) {
+	var manager *storage.Manager
+	p, err := New(Config{
+		Issuer:      "https://example.com",
+		JWKS:        func(context.Context) (goidc.JSONWebKeySet, error) { return goidc.JSONWebKeySet{}, nil },
+		IDTokenAlgs: []goidc.SignatureAlgorithm{goidc.SigAlgRS256},
+		Manager:     manager,
+	})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if m, ok := p.config.GrantManager.(*storage.Manager); !ok || m == nil {
+		t.Fatalf("GrantManager = %#v, want the default in-memory manager", p.config.GrantManager)
+	}
+}
