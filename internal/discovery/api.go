@@ -3,7 +3,6 @@ package discovery
 import (
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/luikyv/go-oidc/internal/oidc"
 	"github.com/luikyv/go-oidc/pkg/goidc"
@@ -11,7 +10,9 @@ import (
 
 func RegisterHandlers(router *http.ServeMux, config *oidc.Configuration, middlewares ...goidc.MiddlewareFunc) {
 	issuer, _ := url.Parse(config.Host)
-	router.Handle("GET /.well-known/openid-configuration"+strings.TrimSuffix(issuer.Path, "/"),
+	router.Handle("GET /.well-known/openid-configuration"+issuer.Path,
+		goidc.ApplyMiddlewares(oidc.Handler(config, handleWellKnown), middlewares...))
+	router.Handle("GET /.well-known/oauth-authorization-server"+issuer.Path,
 		goidc.ApplyMiddlewares(oidc.Handler(config, handleWellKnown), middlewares...))
 
 	router.Handle("GET "+config.EndpointPrefix+config.JWKSEndpoint,

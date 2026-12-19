@@ -511,7 +511,7 @@ func authenticateAttestationJWT(ctx oidc.Context, c *goidc.Client, authnCtx Auth
 				fmt.Errorf("could not decode attestation issuer JWKS: %w", err))
 		}
 	} else {
-		jwks, err := issuer.JWKSFunc(ctx)
+		jwks, err := issuer.JWKS(ctx)
 		if err != nil {
 			return fmt.Errorf("could not fetch attestation issuer JWKS: %w", err)
 		}

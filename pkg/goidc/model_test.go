@@ -588,3 +588,27 @@ func TestErrorMarshalJSON(t *testing.T) {
 		t.Error(diff)
 	}
 }
+
+// TestAuthDetailCredentialIdentifiers verifies that credential identifiers are
+// read both when set in code ([]string) and when decoded from JSON ([]any),
+// e.g. from a JWT access token.
+func TestAuthDetailCredentialIdentifiers(t *testing.T) {
+	testCases := []struct {
+		name   string
+		detail goidc.AuthDetail
+		want   []string
+	}{
+		{"set in code", goidc.AuthDetail{"credential_identifiers": []string{"id1", "id2"}}, []string{"id1", "id2"}},
+		{"decoded from json", goidc.AuthDetail{"credential_identifiers": []any{"id1", "id2"}}, []string{"id1", "id2"}},
+		{"missing", goidc.AuthDetail{}, nil},
+		{"invalid type", goidc.AuthDetail{"credential_identifiers": "id1"}, nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if diff := cmp.Diff(tc.detail.CredentialIdentifiers(), tc.want); diff != "" {
+				t.Error(diff)
+			}
+		})
+	}
+}

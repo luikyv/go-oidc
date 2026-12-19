@@ -241,6 +241,22 @@ func (ctx Context) OpenIDFedHTTPClient() *http.Client {
 	return ctx.OpenIDFedHTTPClientFunc(ctx)
 }
 
+func (ctx Context) CIMDSaveClient(client *goidc.Client) error {
+	return ctx.CIMDManager.SaveClient(ctx, client)
+}
+
+func (ctx Context) CIMDClient(id string) (*goidc.Client, error) {
+	return ctx.CIMDManager.Client(ctx, id)
+}
+
+func (ctx Context) CIMDHandleClient(client *goidc.Client) error {
+	return ctx.CIMDHandleClientFunc(ctx, client)
+}
+
+func (ctx Context) CIMDHTTPClient() *http.Client {
+	return ctx.CIMDHTTPClientFunc(ctx)
+}
+
 func (ctx Context) HandleDefaultPostLogout(session *goidc.LogoutSession) error {
 	return ctx.HandleDefaultPostLogoutFunc(ctx.Response, ctx.Request, session)
 }

@@ -24,6 +24,10 @@ func Client(ctx oidc.Context, id string) (*goidc.Client, error) {
 		return ctx.OpenIDFedClient(id)
 	}
 
+	if ctx.CIMDEnabled && strutil.IsURL(id) {
+		return cimdClient(ctx, id)
+	}
+
 	if ctx.DCREnabled {
 		return ctx.DCRClient(id)
 	}

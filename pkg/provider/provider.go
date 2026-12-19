@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -128,6 +131,10 @@ func New(cfg Config, opts ...Option) (*Provider, error) {
 		return method == goidc.AuthnMethodSecretBasic || method == goidc.AuthnMethodSecretPost || method == goidc.AuthnMethodSecretJWT
 	}) {
 		return nil, errors.New("dcr secret rotation requires a secret-based token authentication method")
+	}
+
+	if op.config.CIMDEnabled && op.config.OpenIDFedEnabled {
+		return nil, errors.New("client id metadata documents cannot be enabled with openid federation")
 	}
 
 	if op.config.ConsumeJTIFunc == nil {
@@ -280,6 +287,12 @@ func New(cfg Config, opts ...Option) (*Provider, error) {
 		if slices.Contains(op.config.OpenIDFedJWKSRepresentations, goidc.JWKSRepresentationSignedURI) {
 			op.config.OpenIDFedSignedJWKSEndpoint = nonZeroOrDefault(op.config.OpenIDFedSignedJWKSEndpoint, defaultEndpointOpenIDFederationSignedJWKS)
 		}
+	}
+
+	if op.config.CIMDEnabled {
+		op.config.CIMDHTTPClientFunc = nonZeroOrDefault(op.config.CIMDHTTPClientFunc, defaultCIMDHTTPClientFunc)
+		op.config.CIMDHandleClientFunc = nonZeroOrDefault(op.config.CIMDHandleClientFunc, goidc.HandleClientFunc(defaultCIMDHandleClientFunc))
+		op.config.CIMDLifetimeSecs = nonZeroOrDefault(op.config.CIMDLifetimeSecs, defaultCIMDLifetimeSecs)
 	}
 
 	if op.config.LogoutEnabled {
@@ -634,6 +647,7 @@ const (
 	defaultVCIDeferredIntervalSecs              = 5
 	defaultOpenIDFedTrustChainMaxDepth          = 5
 	defaultOpenIDFedRegType                     = goidc.ClientRegistrationTypeAutomatic
+	defaultCIMDLifetimeSecs                     = 86400 // 1 day.
 	defaultEndpointJSONWebKeySet                = "/jwks"
 	defaultEndpointPushedAuthorizationRequest   = "/par"
 	defaultEndpointAuthorize                    = "/authorize"
@@ -678,6 +692,38 @@ func defaultHTTPClientFunc(_ context.Context) *http.Client {
 			return http.ErrUseLastResponse
 		},
 	}
+}
+
+// defaultCIMDHTTPClientFunc returns a client that only connects to public IP
+// addresses. The check runs on the resolved address, so a hostname pointing to
+// an internal service is refused as well.
+func defaultCIMDHTTPClientFunc(ctx context.Context) *http.Client {
+	dialer := &net.Dialer{
+		Timeout: 5 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			addrPort, err := netip.ParseAddrPort(address)
+			if err != nil {
+				return err
+			}
+			ip := addrPort.Addr().Unmap()
+			if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+				return fmt.Errorf("connections to %s are not allowed", ip)
+			}
+			return nil
+		},
+	}
+
+	c := defaultHTTPClientFunc(ctx)
+	transport := c.Transport.(*http.Transport)
+	transport.DialContext = dialer.DialContext
+	// A proxy would make the dialer check the proxy address instead of the
+	// target.
+	transport.Proxy = nil
+	return c
+}
+
+func defaultCIMDHandleClientFunc(context.Context, *goidc.Client) error {
+	return nil
 }
 
 func defaultAuthCodeFunc(_ context.Context) string {

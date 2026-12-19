@@ -47,7 +47,6 @@ type Configuration struct {
 	JARMContentEncAlgs                []ContentEncryptionAlgorithm `json:"authorization_encryption_enc_values_supported,omitempty"`
 	IssuerResponseParamEnabled        bool                         `json:"authorization_response_iss_parameter_supported,omitempty"`
 	ClaimsParamEnabled                bool                         `json:"claims_parameter_supported,omitempty"`
-	AuthDetailsEnabled                bool                         `json:"authorization_details_supported,omitempty"`
 	AuthDetailTypesSupported          []AuthDetailType             `json:"authorization_details_types_supported,omitempty"`
 	DPoPSigAlgs                       []SignatureAlgorithm         `json:"dpop_signing_alg_values_supported,omitempty"`
 	TokenIntrospectionEndpoint        string                       `json:"introspection_endpoint,omitempty"`
@@ -82,6 +81,7 @@ type Configuration struct {
 	SignedJWKSEndpoint             string                   `json:"signed_jwks_uri,omitempty"`
 	JWKS                           *JSONWebKeySet           `json:"jwks,omitempty"`
 	PreAuthCodeAnonymousAccess     bool                     `json:"pre-authorized_grant_anonymous_access_supported,omitempty"`
+	CIMDEnabled                    bool                     `json:"client_id_metadata_document_supported,omitempty"`
 }
 
 // GrantManager stores grants.
@@ -125,6 +125,14 @@ type DCRManager interface {
 type OpenIDFedManager interface {
 	SaveClient(context.Context, *Client) error
 	// Client returns the federation client identified by id.
+	// It must return [ErrNotFound] when the client does not exist.
+	Client(context.Context, string) (*Client, error)
+}
+
+// CIMDManager stores clients resolved from client ID metadata documents.
+type CIMDManager interface {
+	SaveClient(context.Context, *Client) error
+	// Client returns the client identified by id, even if it has expired.
 	// It must return [ErrNotFound] when the client does not exist.
 	Client(context.Context, string) (*Client, error)
 }
@@ -839,21 +847,30 @@ func (d AuthDetail) Type() AuthDetailType {
 }
 
 func (d AuthDetail) Locations() []string {
-	value, ok := d["locations"]
-	if !ok {
-		return nil
-	}
-	rawLocs, ok := value.([]any)
-	if !ok {
-		return nil
-	}
-	var locs []string
-	for _, rawLoc := range rawLocs {
-		if loc, ok := rawLoc.(string); ok {
-			locs = append(locs, loc)
+	return d.strings("locations")
+}
+
+func (d AuthDetail) CredentialIdentifiers() []string {
+	return d.strings("credential_identifiers")
+}
+
+// strings accepts both []string, as set in code, and []any, as decoded from
+// JSON when the details come from a request, a JWT or a storage.
+func (d AuthDetail) strings(key string) []string {
+	switch values := d[key].(type) {
+	case []string:
+		return values
+	case []any:
+		var strs []string
+		for _, v := range values {
+			if s, ok := v.(string); ok {
+				strs = append(strs, s)
+			}
 		}
+		return strs
+	default:
+		return nil
 	}
-	return locs
 }
 
 type JWTBearerResult struct {
@@ -941,8 +958,8 @@ type AttestationIssuer struct {
 	// JWKSURI is the issuer's JWKS endpoint. When set, it is used instead of
 	// JWKSFunc.
 	JWKSURI string
-	// JWKSFunc returns the issuer's JWKS when JWKSURI is not set.
-	JWKSFunc JWKSFunc
+	// JWKS returns the issuer's JWKS when JWKSURI is not set.
+	JWKS JWKSFunc
 	// SigAlgs overrides the default supported signature algorithms
 	// when parsing attestation JWTs from this issuer.
 	SigAlgs []SignatureAlgorithm

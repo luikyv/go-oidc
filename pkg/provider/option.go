@@ -444,7 +444,7 @@ func WithAttestationJWTAuthn(issuers []goidc.AttestationIssuer, opts ...Attestat
 			if issuer.Issuer == "" {
 				return errors.New("attestation issuer cannot be empty")
 			}
-			if issuer.JWKSURI == "" && issuer.JWKSFunc == nil {
+			if issuer.JWKSURI == "" && issuer.JWKS == nil {
 				return fmt.Errorf("attestation issuer %q requires either JWKSURI or JWKSFunc", issuer.Issuer)
 			}
 		}
@@ -1885,6 +1885,76 @@ func WithOpenIDFedTrustMarks(configs ...goidc.TrustMarkConfig) OpenIDFedOption {
 			return errors.New("trust mark configurations is empty")
 		}
 		p.config.OpenIDFedTrustMarkConfigs = configs
+		return nil
+	}
+}
+
+// ── Client ID Metadata Document ───────────────────────────────────────────────
+
+// CIMDOption is an optional configuration for client ID metadata documents.
+// See [WithClientIDMetadataDocument] for more information.
+type CIMDOption Option
+
+// WithClientIDMetadataDocument enables clients whose client_id is an HTTPS URL
+// serving their metadata, so they can be used without prior registration.
+//
+// Anyone controlling a domain can publish a document, so the metadata is a
+// request, not a grant. Scopes the provider doesn't know are dropped, and
+// [WithCIMDClientHandler] can narrow or reject the rest.
+//
+// It cannot be combined with [WithOpenIDFederation], since both resolve URL
+// client IDs.
+//
+// Experimental: the specification is still a draft.
+//
+// The manager caches the resolved clients. To fetch the document on every
+// client lookup, use a manager that never stores clients.
+//
+// [Client ID Metadata Document]: https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/
+func WithClientIDMetadataDocument(m goidc.CIMDManager, opts ...CIMDOption) Option {
+	return func(p *Provider) error {
+		if m == nil {
+			return errors.New("the cimd manager cannot be nil")
+		}
+		p.config.CIMDEnabled = true
+		p.config.CIMDManager = m
+		for _, opt := range opts {
+			if err := opt(p); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// WithCIMDHTTPClient sets the HTTP client used to fetch metadata documents.
+// The default client refuses redirects and non-public IP addresses to prevent
+// server-side request forgery. A custom client should do the same.
+func WithCIMDHTTPClient(f goidc.HTTPClientFunc) CIMDOption {
+	return func(p *Provider) error {
+		p.config.CIMDHTTPClientFunc = f
+		return nil
+	}
+}
+
+// WithCIMDClientHandler sets a function executed after a metadata document is
+// fetched and validated, before the client is cached. Use it to narrow the
+// client's scopes or to reject it.
+func WithCIMDClientHandler(f goidc.HandleClientFunc) CIMDOption {
+	return func(p *Provider) error {
+		p.config.CIMDHandleClientFunc = f
+		return nil
+	}
+}
+
+// WithCIMDLifetime sets how long a metadata document is cached when the
+// response has no Cache-Control max-age, and the maximum when it has one.
+func WithCIMDLifetime(secs int) CIMDOption {
+	return func(p *Provider) error {
+		if secs <= 0 {
+			return errors.New("the cimd lifetime must be positive")
+		}
+		p.config.CIMDLifetimeSecs = secs
 		return nil
 	}
 }

@@ -236,7 +236,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 			}
 
 			if !slices.ContainsFunc(tokenInfo.AuthDetails, func(detail goidc.AuthDetail) bool {
-				ids, _ := detail["credential_identifiers"].([]string)
+				ids := detail.CredentialIdentifiers()
 				return detail.Type() == goidc.AuthDetailTypeOpenIDCredential && slices.Contains(ids, string(req.CredentialIdentifier))
 			}) {
 				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_identifier was not granted to this access token", fmt.Errorf("credential_identifier %q was not granted to this access token", req.CredentialIdentifier))
@@ -269,7 +269,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 						continue
 					}
 
-					ids, _ := detail["credential_identifiers"].([]string)
+					ids := detail.CredentialIdentifiers()
 					if !slices.Contains(ids, string(req.CredentialIdentifier)) {
 						continue
 					}

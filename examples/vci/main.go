@@ -41,25 +41,26 @@ const (
 			]
 		}
 	`
-	CredentialType goidc.VCType = goidc.VCType(authutil.Issuer + "/identity_credential")
+	CredentialTypePath string       = "/credential-types/identity-credential"
+	CredentialType     goidc.VCType = goidc.VCType(authutil.Issuer + CredentialTypePath)
 
 	AttestationIssuer     string = "https://attestation-issuer.localhost"
 	AttestationIssuerJWKS string = `
 		{
 			"keys": [
 				{
-					"p": "9YM72-oaQX5IwAWDS_aBpmLjzfXlrHgAJxhWiB7FBdHmd5lxPkGps1AwvROv9ci0Z1ZztrXv6F7XkkFKyKtppUH5D4ifin0PADJ5FGQd_LYdA0Tw7j__NFU2pYlb9i6LJ4XSVDqZ2TyqnQ5upmWMtFo8cJ1UFdhbKghEwSlLb1c",
-					"kty": "RSA",
-					"q": "3-g44afblSZIt6kNB81P1I1X_svREVgGF65TzrD-Lvru2oUQiufr8n9iZ16AWs7nYTh0LtQFp7Cuo5T0FDYRy1sjGauPTCBH8vTbdpfsjhBRazZlDvD_VizsFmW2wtw488X-Gmoy1VukWlpsFKtKlG2rmkUUdNNggS98lSQPibE",
-					"d": "BcoCPbaPzzyNUdax5hzV3eTI5umOx8H_Zjba6M5j0us7eV2k-R7Fx9Ozk7RT8HtLTkHm4_sOYV7GrYeVaUeLGS0kob29knG8eVFDygRF7HjJzOkiMnfpQuMrMfuAIBPeXEqy9G96ss5ND9sdK_LKhehuRFqqfaZXYD-7WUX2doE-FCtELT5ysgtNaHosGTJCVUYFv2mu4YXl4zenRHp_LQBk_807TYGlN_mherUNSPfPQLXtrIhepvoQ899TYktUIesDezEFJx18CcmaqQc4tHUquaQyBtdqbJIXPQmCOf2lydC0e68BuT8fIDSqLumNMdYSs-6G0TKS4MRzSSEbsQ",
-					"e": "AQAB",
+					"alg": "ES256",
+					"crv": "P-256",
+					"d": "39fqjaeS5N7u51vpPl8Q5wb1KuGf0pADk7udW1W8JqE",
+					"kid": "attestation_issuer",
+					"kty": "EC",
 					"use": "sig",
-					"kid": "w-NgrO2e_w7UeOSuWIbOG8YPu6ZSllB-vCThRCRSj3E",
-					"qi": "ZMCTAsvw3Xr8n89y3GDT2f7aK8878Z8iz2IOUIKrzVLV4pDqpYZxGEYeHOv07H4morkagZ_El7SuYJzoC5kL5HCVE6-919kOxdzE8zR_NdNZgv4hdcQ2C7pUE0-smj_48-gYKwPmOmVnwtiIgiANyaPaIe56FxNIfSZGKzT1pmc",
-					"dp": "ySloKH6eWL9iWIOr2tf1zyEDysQKFdCVP3M_o3SitmwPzDsbgIlIxLWV2baB3H9A4dMCKNjV462iMCHzZoycmV1-9u1Y254wZlb0wnJt55xIFV-tkWk6b-TKS8RKZ2InfpC1j3IckNSWbu1eWFSofzXYg-VE-kk2GTCBNUvilS0",
-					"alg": "PS256",
-					"dq": "z57j78rYwErJrxQgsxVcavnNmMShznVS4O6TY9uXNzUT-qjcmBFKJoicVMG6P3oP74SLp0iPHdmldqYOVhd1FJ4jxA_jRnHAhbcrMaLahTj4ZnP_7YTnH590I6iZecL_RHxZjWDgVhsuIWIrSlczRsMTFm_r8hB3MhM4cIsJpWE",
-					"n": "1rwGn-6j8LGfH7WVhllMfOULbT4jZjzH4pNTJKDr4W-ZgM1QESgxcl2P6ZOFWHEtmaPGBrSi0uOJIuJoyQ4iJ2W15Sb_RzX13YaxSr_HslgunJIEuUjE4QgBU3AW7auXaUXNHTXYxozdOXmkDQjuTcCDrPeZE2pUjrv2lS_x9weLfOSfga2TrW40GywGTRUyhXOP6rVPmpNVOhPqNcGosHgCrKGUoBMVlpxDkwkSdekjsr6cHw82Fapf8XovV3quQLCpH_iBY7FJver1FruDXQD9_mESz03693noQ-UYjMnSbyq4EE7Ucs6rlPfD9rKkYnj23akBoq-IceFdrdaKJw"
+					"x": "KTAJ2cw41E-BNMgq9YoM9bl1Jssxr4hoZRWpD5TMZb4",
+					"x5c": [
+						"MIIBujCCAWCgAwIBAgIRANdzs+5w0XhYj1Y/iAph25AwCgYIKoZIzj0EAwIwJzElMCMGA1UEAxMcYXR0ZXN0YXRpb24taXNzdWVyLmxvY2FsaG9zdDAgFw0yNjEyMTgxMDM5MTFaGA8yMTI2MTIxODExMzkxMVowJzElMCMGA1UEAxMcYXR0ZXN0YXRpb24taXNzdWVyLmxvY2FsaG9zdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCkwCdnMONRPgTTIKvWKDPW5dSbLMa+IaGUVqQ+UzGW+ienP79P6pOvImQaqVDeI8ZnFO+DMVptZsbOowQ2D+qyjazBpMA4GA1UdDwEB/wQEAwIChDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBSy8hGZvk9KvpZ2YeWObaqooZ6JlTAnBgNVHREEIDAeghxhdHRlc3RhdGlvbi1pc3N1ZXIubG9jYWxob3N0MAoGCCqGSM49BAMCA0gAMEUCICYfWUeaB8iyL1DzIH2khRToru6sNswEb5o9KIlBVSPLAiEA6vC5D6jYHV+OOXZBaMyjbWA+97VhdzhpEHtNt5bPfUE="
+					],
+					"x5t#S256": "AMPl2pEZbcV8ZplDbBJiYycaxSdeO4qjdRdPQYyKBhE",
+					"y": "ienP79P6pOvImQaqVDeI8ZnFO-DMVptZsbOowQ2D-qw"
 				}
 			]
 		}
@@ -76,29 +77,32 @@ func main() {
 	credIssuerJWK := credIssuerJWKS.Keys[0]
 
 	var attestationIssuerJWKS goidc.JSONWebKeySet
-	_ = json.Unmarshal([]byte(CredentialIssuerJWKS), &attestationIssuerJWKS)
+	_ = json.Unmarshal([]byte(AttestationIssuerJWKS), &attestationIssuerJWKS)
 
-	clientOne, _ := authutil.ClientPrivateKeyJWT("client_one")
-	clientTwo, _ := authutil.ClientPrivateKeyJWT("client_two")
+	clientOne, _ := authutil.Client("client_one", ScopeIdentityCredential)
+	clientOne.TokenAuthnMethod = goidc.AuthnMethodAttestationJWT
+	clientTwo, _ := authutil.Client("client_two", ScopeIdentityCredential)
+	clientTwo.TokenAuthnMethod = goidc.AuthnMethodAttestationJWT
 	op, err := provider.New(
 		provider.Config{
 			Issuer:      authutil.Issuer,
-			JWKSFunc:    authutil.PrivateJWKSFunc(),
-			IDTokenAlgs: []goidc.SignatureAlgorithm{goidc.RS256},
+			JWKS:        authutil.PrivateJWKSFunc(),
+			IDTokenAlgs: []goidc.SignatureAlgorithm{goidc.SigAlgRS256},
 		},
 		provider.WithStaticClients(clientOne, clientTwo),
 		provider.WithScopes(goidc.ScopeOpenID, ScopeIdentityCredential),
-		provider.WithPrivateKeyJWTAuthn(goidc.RS256, goidc.PS256),
 		provider.WithAttestationJWTAuthn([]goidc.AttestationIssuer{{
 			Issuer: AttestationIssuer,
-			JWKSFunc: func(ctx context.Context) (goidc.JSONWebKeySet, error) {
+			JWKS: func(ctx context.Context) (goidc.JSONWebKeySet, error) {
 				return attestationIssuerJWKS.Public(), nil
 			},
 		}}),
 		provider.WithAuthCodeGrant(
 			provider.AuthCodeGrantConfig{ResponseTypes: []goidc.ResponseType{goidc.ResponseTypeCode}},
 			provider.WithPAR(nil),
+			provider.WithJAR([]goidc.SignatureAlgorithm{goidc.SigAlgPS256, goidc.SigAlgES256}),
 			provider.WithPKCE([]goidc.CodeChallengeMethod{goidc.CodeChallengeMethodSHA256}),
+			provider.WithIssuerResponseParameter(),
 			provider.WithAuthPolicies(goidc.NewPolicy(
 				"main",
 				func(r *http.Request, as *goidc.AuthnSession, c *goidc.Client) bool { return true },
@@ -116,7 +120,7 @@ func main() {
 					as.GrantedScopes = as.Scopes
 					for _, detail := range as.AuthDetails {
 						detail = maps.Clone(detail)
-						if detail.Type() == goidc.AuthDetailTypeOpenIDCredential && detail["credential_configuration_id"] == CredentialConfigurationIdentity {
+						if detail.Type() == goidc.AuthDetailTypeOpenIDCredential && detail["credential_configuration_id"] == string(CredentialConfigurationIdentity) {
 							detail["credential_identifiers"] = []string{string(CredentialConfigurationIdentity) + "." + as.Subject}
 						}
 						as.GrantedAuthDetails = append(as.GrantedAuthDetails, detail)
@@ -136,7 +140,7 @@ func main() {
 					BindingMethods: []goidc.VCBindingMethod{goidc.VCBindingMethodJWK},
 					ProofTypes: map[goidc.VCProofType]goidc.VCProofConfiguration{
 						goidc.VCProofTypeJWT: {
-							SigAlgs: []goidc.SignatureAlgorithm{goidc.RS256, goidc.PS256},
+							SigAlgs: []goidc.SignatureAlgorithm{goidc.SigAlgRS256, goidc.SigAlgPS256, goidc.SigAlgES256},
 						},
 					},
 					Issue: func(ctx context.Context, grant *goidc.Grant, opts goidc.VCIssuanceOptions) (string, error) {
@@ -157,7 +161,7 @@ func main() {
 						}
 						if opts.ProofKey != nil {
 							claims[goidc.ClaimConfirmation] = map[string]any{
-								goidc.ClaimJWK: goidc.JSONWebKey{Key: opts.ProofKey},
+								goidc.ClaimJWK: opts.ProofKey,
 							}
 						}
 						signer, _ := jose.NewSigner(
@@ -180,10 +184,11 @@ func main() {
 						return credIssuerJWKS.Public(), nil
 					}),
 				),
-				provider.WithVCISelfPreAuthCodeGrant(nil)),
+				provider.WithVCISelfPreAuthCodeGrant(nil),
+			),
 		),
 		provider.WithRAR([]goidc.AuthDetailType{goidc.AuthDetailTypeOpenIDCredential}),
-		provider.WithTokenOptions(authutil.TokenOptionsFunc(goidc.RS256)),
+		provider.WithTokenOptions(authutil.TokenOptionsFunc(goidc.SigAlgRS256)),
 		provider.WithHTTPClientFunc(authutil.HTTPClient),
 		provider.WithErrorHandler(authutil.HandleError),
 	)
@@ -191,14 +196,42 @@ func main() {
 		log.Fatal(err)
 	}
 
+	mux := http.NewServeMux()
+	mux.Handle("/", op.Handler())
+	// The SD-JWT VC Type Metadata must be retrievable from the vct URL. The
+	// "sd" values must match how the credential is issued above.
+	mux.HandleFunc("GET "+CredentialTypePath, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"vct":         CredentialType,
+			"name":        "Identity Credential",
+			"description": "Identity credential issued by the go-oidc VCI example",
+			"claims": []map[string]any{
+				{"path": []any{"email"}, "sd": "always", "mandatory": true},
+				{"path": []any{"address"}, "sd": "never", "mandatory": true},
+				{"path": []any{"address", "street_address"}, "sd": "always", "mandatory": true},
+				{"path": []any{"address", "nationalities"}, "sd": "never", "mandatory": true},
+				{"path": []any{"address", "nationalities", nil}, "sd": "always"},
+				{"path": []any{"address", "locality"}, "sd": "never", "mandatory": true},
+				{"path": []any{"address", "region"}, "sd": "never", "mandatory": true},
+				{"path": []any{"address", "postal_code"}, "sd": "never", "mandatory": true},
+				{"path": []any{"address", "country"}, "sd": "never", "mandatory": true},
+			},
+		})
+	})
+
 	// Set up the server.
 	server := &http.Server{
 		Addr:              authutil.Port,
-		Handler:           op.Handler(),
+		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		TLSConfig: &tls.Config{
 			Certificates: []tls.Certificate{authutil.ServerCert()},
-			MinVersion:   tls.VersionTLS12,
+			CipherSuites: []uint16{
+				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+			},
+			MinVersion: tls.VersionTLS12,
 		},
 	}
 	if err := server.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {

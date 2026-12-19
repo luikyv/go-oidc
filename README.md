@@ -44,6 +44,7 @@ A configurable OpenID Connect Provider for Go.
 ### Drafts
 
 * [OAuth 2.0 Attestation-Based Client Authentication (draft)](https://datatracker.ietf.org/doc/draft-ietf-oauth-attestation-based-client-auth/)
+* [OAuth Client ID Metadata Document (draft)](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)
 
 ## Certification
 
@@ -106,6 +107,7 @@ Verify the setup at http://localhost/.well-known/openid-configuration.
 - [Signing and Encryption](#signing-and-encryption)
 - [Scopes](#scopes)
 - [Dynamic Client Registration](#dynamic-client-registration-dcr)
+- [Client ID Metadata Document](#client-id-metadata-document-cimd)
 - [RP Metadata Choices](#rp-metadata-choices)
 - [Demonstrating Proof of Possession (DPoP)](#demonstrating-proof-of-possession-dpop)
 - [Mutual TLS](#mutual-tls-mtls)
@@ -922,24 +924,53 @@ Important: enabling `provider.WithDCR(manager)` by itself means client creation 
 to any caller that can reach the registration endpoint.
 
 Production deployments should usually add
-`provider.DCRInitialTokenValidator`
+`provider.WithDCRInitialTokenValidator`
 (`goidc.DCRValidateInitialTokenFunc`) to require and validate an initial access
 token during registration.
 
-Use `provider.DCRClientHandler` to implement your registration policy
+Use `provider.WithDCRClientHandler` to implement your registration policy
 during create and update requests, such as metadata validation, allow/deny
 rules, or applying default values.
 
 By default, the DCR endpoint is `/register` and the management endpoint is `/register/{client_id}`.
 
-To rotate the registration access token on each successful read or update request, add `provider.DCRTokenRotation()`.
+To rotate the registration access token on each successful read or update request, add `provider.WithDCRTokenRotation()`.
 
 To rotate client secrets on each successful read or update request for
-secret-based clients, add `provider.DCRSecretRotation()`.
+secret-based clients, add `provider.WithDCRSecretRotation()`.
 
 To set a client secret lifetime in seconds for dynamically registered
-secret-based clients, add `provider.DCRSecretLifetime(...)`.
+secret-based clients, add `provider.WithDCRSecretLifetime(...)`.
 Use `0` to indicate that the issued client secret does not expire.
+
+## [Client ID Metadata Document (CIMD)](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)
+
+CIMD lets clients be used without prior registration. The `client_id` is an HTTPS URL that serves the client's metadata as JSON, and the provider fetches it when the client shows up:
+```go
+op, _ := provider.New(
+  ...,
+  provider.WithClientIDMetadataDocument(manager),
+  ...,
+)
+```
+
+The manager caches the resolved clients. A document is cached for one day by default, or for its `Cache-Control: max-age` if shorter, and `no-store` disables caching for it. Change the default with `provider.WithCIMDLifetime(...)`. To fetch the document on every client lookup, pass a manager that never stores clients.
+
+A document is rejected if its `client_id` doesn't match the URL, or if it contains a `client_secret` or a secret-based `token_endpoint_auth_method`. Since the document is public, the client must use `none`, `private_key_jwt` or attestation-based authentication.
+
+Important: anyone controlling a domain can publish a document, so its metadata is a request, not a grant. Scopes the provider doesn't support are dropped. Use `provider.WithCIMDClientHandler(...)` to implement your policy, such as narrowing scopes or allowing only some hosts:
+```go
+provider.WithClientIDMetadataDocument(manager,
+  provider.WithCIMDClientHandler(func(ctx context.Context, c *goidc.Client) error {
+    c.ScopeIDs = "openid profile"
+    return nil
+  }),
+)
+```
+
+The default HTTP client used to fetch documents refuses redirects and connections to non-public IP addresses, to prevent server-side request forgery. If you set your own with `provider.WithCIMDHTTPClient(...)`, it should do the same.
+
+CIMD cannot be enabled together with OpenID Federation, since both resolve URL client IDs.
 
 ## [RP Metadata Choices](https://openid.net/specs/openid-connect-rp-metadata-choices-1_0-final.html)
 

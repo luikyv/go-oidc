@@ -240,6 +240,14 @@ type Configuration struct {
 	OpenIDFedHandleClientFunc             goidc.HandleClientFunc
 	OpenIDFedEntityJWKSFunc               func(ctx Context, id string) (goidc.JSONWebKeySet, error)
 
+	CIMDEnabled          bool
+	CIMDManager          goidc.CIMDManager
+	CIMDHTTPClientFunc   goidc.HTTPClientFunc
+	CIMDHandleClientFunc goidc.HandleClientFunc
+	// CIMDLifetimeSecs is how long a fetched document is cached when it has
+	// no Cache-Control max-age, and the upper bound when it has one.
+	CIMDLifetimeSecs int
+
 	LogoutEnabled               bool
 	LogoutEndpoint              string
 	LogoutManager               goidc.LogoutManager
