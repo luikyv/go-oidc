@@ -91,12 +91,17 @@ func main() {
 		},
 		provider.WithStaticClients(clientOne, clientTwo),
 		provider.WithScopes(goidc.ScopeOpenID, ScopeIdentityCredential),
-		provider.WithAttestationJWTAuthn([]goidc.AttestationIssuer{{
-			Issuer: AttestationIssuer,
-			JWKS: func(ctx context.Context) (goidc.JSONWebKeySet, error) {
-				return attestationIssuerJWKS.Public(), nil
-			},
-		}}),
+		provider.WithAttestationJWTAuthn(func(_ context.Context, a goidc.ClientAttestation, _ *goidc.Client) (goidc.AttestationIssuer, error) {
+			if a.Issuer != AttestationIssuer {
+				return goidc.AttestationIssuer{}, goidc.ErrNotFound
+			}
+			return goidc.AttestationIssuer{
+				Issuer: AttestationIssuer,
+				JWKS: func(ctx context.Context) (goidc.JSONWebKeySet, error) {
+					return attestationIssuerJWKS.Public(), nil
+				},
+			}, nil
+		}),
 		provider.WithAuthCodeGrant(
 			provider.AuthCodeGrantConfig{ResponseTypes: []goidc.ResponseType{goidc.ResponseTypeCode}},
 			provider.WithPAR(nil),

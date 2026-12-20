@@ -67,7 +67,7 @@ type Configuration struct {
 	AuthnMethodDefault                      goidc.AuthnMethod
 	AuthnMethodPrivateKeyJWTSigAlgs         []goidc.SignatureAlgorithm
 	AuthnMethodSecretJWTSigAlgs             []goidc.SignatureAlgorithm
-	AuthnMethodAttestationJWTIssuers        []goidc.AttestationIssuer
+	AuthnMethodAttestationJWTIssuerFunc     goidc.AttestationIssuerFunc
 	AuthnMethodAttestationJWTHTTPClientFunc goidc.HTTPClientFunc
 
 	TokenEndpoint          string

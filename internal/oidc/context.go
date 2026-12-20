@@ -863,6 +863,10 @@ func (ctx Context) TokenExchangeHandle(req goidc.TokenExchangeRequest) (goidc.To
 	return ctx.TokenExchangeHandleFunc(ctx, req)
 }
 
+func (ctx Context) AttestationIssuer(a goidc.ClientAttestation, c *goidc.Client) (goidc.AttestationIssuer, error) {
+	return ctx.AuthnMethodAttestationJWTIssuerFunc(ctx, a, c)
+}
+
 func (ctx Context) AuthnMethodAttestationJWTHTTPClient() *http.Client {
 	if ctx.AuthnMethodAttestationJWTHTTPClientFunc == nil {
 		return ctx.HTTPClient()

@@ -434,22 +434,16 @@ func WithSelfSignedTLSAuthn() Option {
 type AttestationJWTAuthnOption Option
 
 // WithAttestationJWTAuthn enables the "attest_jwt_client_auth" client
-// authentication method with the given trusted attestation issuers.
-func WithAttestationJWTAuthn(issuers []goidc.AttestationIssuer, opts ...AttestationJWTAuthnOption) Option {
+// authentication method. f resolves the issuer trusted to attest each client,
+// for instance from a static list, a registry or a trust list. f decides who
+// is trusted: returning an issuer for any input trusts every attester.
+func WithAttestationJWTAuthn(f goidc.AttestationIssuerFunc, opts ...AttestationJWTAuthnOption) Option {
 	return func(p *Provider) error {
-		if len(issuers) == 0 {
-			return errors.New("at least one attestation issuer is required")
-		}
-		for _, issuer := range issuers {
-			if issuer.Issuer == "" {
-				return errors.New("attestation issuer cannot be empty")
-			}
-			if issuer.JWKSURI == "" && issuer.JWKS == nil {
-				return fmt.Errorf("attestation issuer %q requires either JWKSURI or JWKSFunc", issuer.Issuer)
-			}
+		if f == nil {
+			return errors.New("the attestation issuer function cannot be nil")
 		}
 		p.config.AuthnMethods = append(p.config.AuthnMethods, goidc.AuthnMethodAttestationJWT)
-		p.config.AuthnMethodAttestationJWTIssuers = issuers
+		p.config.AuthnMethodAttestationJWTIssuerFunc = f
 		for _, opt := range opts {
 			if err := opt(p); err != nil {
 				return err

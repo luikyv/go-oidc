@@ -474,16 +474,22 @@ func authenticateAttestationJWT(ctx oidc.Context, c *goidc.Client, authnCtx Auth
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
 	}
 
-	issuer, err := func() (goidc.AttestationIssuer, error) {
-		for _, issuer := range ctx.AuthnMethodAttestationJWTIssuers {
-			if issuer.Issuer == issuerClaims.Issuer {
-				return issuer, nil
-			}
-		}
-		return goidc.AttestationIssuer{}, goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("unknown attestation issuer"))
-	}()
+	// A compact JWS always has exactly one header.
+	header := parsedAttestation.Headers[0]
+	issuer, err := ctx.AttestationIssuer(goidc.ClientAttestation{
+		Issuer:    issuerClaims.Issuer,
+		KeyID:     header.KeyID,
+		Algorithm: goidc.SignatureAlgorithm(header.Algorithm),
+	}, c)
 	if err != nil {
-		return err
+		if errors.Is(err, goidc.ErrNotFound) {
+			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", errors.New("untrusted attestation issuer"))
+		}
+		return fmt.Errorf("could not resolve the attestation issuer: %w", err)
+	}
+
+	if issuer.JWKSURI == "" && issuer.JWKS == nil {
+		return errors.New("the attestation issuer requires either JWKSURI or JWKS")
 	}
 
 	var issuerJWKS goidc.JSONWebKeySet

@@ -965,6 +965,19 @@ type AttestationIssuer struct {
 	SigAlgs []SignatureAlgorithm
 }
 
+// ClientAttestation holds what can be read from a client attestation before
+// its signature is verified. Use it only to find the issuer's keys, never as
+// verified information.
+type ClientAttestation struct {
+	Issuer    string
+	KeyID     string
+	Algorithm SignatureAlgorithm
+}
+
+// AttestationIssuerFunc returns the issuer trusted to attest the client.
+// It must return [ErrNotFound] when the issuer isn't trusted for the client.
+type AttestationIssuerFunc func(ctx context.Context, a ClientAttestation, c *Client) (AttestationIssuer, error)
+
 // TokenTypeIdentifier indicates the type of a security token as defined in [RFC 8693 §3].
 type TokenTypeIdentifier string
 
