@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,12 +16,60 @@ import (
 )
 
 func TestClient(t *testing.T) {
+	storeErr := errors.New("client store unavailable")
 	tests := []struct {
 		name         string
 		setup        func(*testing.T) (oidc.Context, string)
 		wantClientID string
+		wantSecret   string
 		wantErr      error
 	}{
+		{
+			name: "client from client function",
+			setup: func(t *testing.T) (oidc.Context, string) {
+				ctx := oidctest.NewContext(t)
+				ctx.ClientFunc = func(_ context.Context, id string) (*goidc.Client, error) {
+					return &goidc.Client{ID: id}, nil
+				}
+				return ctx, "external_client"
+			},
+			wantClientID: "external_client",
+		},
+		{
+			name: "static client takes precedence over client function",
+			setup: func(t *testing.T) (oidc.Context, string) {
+				ctx := oidctest.NewContext(t)
+				ctx.StaticClients = append(ctx.StaticClients, &goidc.Client{ID: "shared_client", Secret: "static"})
+				ctx.ClientFunc = func(_ context.Context, id string) (*goidc.Client, error) {
+					return &goidc.Client{ID: id, Secret: "external"}, nil
+				}
+				return ctx, "shared_client"
+			},
+			wantClientID: "shared_client",
+			wantSecret:   "static",
+		},
+		{
+			name: "client function not found",
+			setup: func(t *testing.T) (oidc.Context, string) {
+				ctx := oidctest.NewContext(t)
+				ctx.ClientFunc = func(context.Context, string) (*goidc.Client, error) {
+					return nil, goidc.ErrNotFound
+				}
+				return ctx, "missing_client"
+			},
+			wantErr: goidc.ErrNotFound,
+		},
+		{
+			name: "client function store failure",
+			setup: func(t *testing.T) (oidc.Context, string) {
+				ctx := oidctest.NewContext(t)
+				ctx.ClientFunc = func(context.Context, string) (*goidc.Client, error) {
+					return nil, storeErr
+				}
+				return ctx, "client"
+			},
+			wantErr: storeErr,
+		},
 		{
 			name: "static client",
 			setup: func(t *testing.T) (oidc.Context, string) {
@@ -152,6 +201,9 @@ func TestClient(t *testing.T) {
 			}
 			if got.ID != test.wantClientID {
 				t.Fatalf("client ID = %q, want %q", got.ID, test.wantClientID)
+			}
+			if test.wantSecret != "" && got.Secret != test.wantSecret {
+				t.Fatalf("client secret = %q, want %q", got.Secret, test.wantSecret)
 			}
 		})
 	}

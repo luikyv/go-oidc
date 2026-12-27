@@ -440,6 +440,16 @@ func TestNew_ValidationErrors(t *testing.T) {
 			},
 			wantErr: "client id metadata documents cannot be enabled with openid federation",
 		},
+		{
+			name: "client function cannot be enabled with dcr",
+			opts: []Option{
+				WithClientFunc(func(context.Context, string) (*goidc.Client, error) {
+					return nil, goidc.ErrNotFound
+				}),
+				WithDCR(storage.NewManager(100)),
+			},
+			wantErr: "client function cannot be enabled with dynamic client registration",
+		},
 	}
 
 	for _, test := range tests {

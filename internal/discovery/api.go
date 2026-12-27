@@ -3,6 +3,7 @@ package discovery
 import (
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/luikyv/go-oidc/internal/oidc"
 	"github.com/luikyv/go-oidc/pkg/goidc"
@@ -10,9 +11,12 @@ import (
 
 func RegisterHandlers(router *http.ServeMux, config *oidc.Configuration, middlewares ...goidc.MiddlewareFunc) {
 	issuer, _ := url.Parse(config.Host)
-	router.Handle("GET /.well-known/openid-configuration"+issuer.Path,
+	issuerPath := strings.TrimSuffix(issuer.Path, "/")
+	// OpenID Connect Discovery appends the well-known segment to the issuer
+	// path, while RFC 8414 inserts it between the host and the path.
+	router.Handle("GET "+issuerPath+"/.well-known/openid-configuration",
 		goidc.ApplyMiddlewares(oidc.Handler(config, handleWellKnown), middlewares...))
-	router.Handle("GET /.well-known/oauth-authorization-server"+issuer.Path,
+	router.Handle("GET /.well-known/oauth-authorization-server"+issuerPath,
 		goidc.ApplyMiddlewares(oidc.Handler(config, handleWellKnown), middlewares...))
 
 	router.Handle("GET "+config.EndpointPrefix+config.JWKSEndpoint,

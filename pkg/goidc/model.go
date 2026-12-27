@@ -121,6 +121,16 @@ type DCRManager interface {
 	DeleteClient(context.Context, string) error
 }
 
+// ClientFunc returns the client identified by id from an external store.
+// It must return [ErrNotFound] when the client does not exist; any other error
+// is treated as a server fault.
+//
+// The provider calls it on every lookup without caching the result, so it must
+// support concurrent calls. Return a new client on each call: the provider
+// caches a fetched JWKS on the returned client, so a reused client would never
+// pick up key rotation.
+type ClientFunc func(ctx context.Context, id string) (*Client, error)
+
 // OpenIDFedManager stores OpenID Federation clients.
 type OpenIDFedManager interface {
 	SaveClient(context.Context, *Client) error
