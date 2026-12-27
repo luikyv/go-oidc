@@ -11,6 +11,7 @@ A configurable OpenID Connect Provider for Go.
 * [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html)
 * [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html)
 * [`RFC 6749` - The OAuth 2.0 Authorization Framework](https://www.rfc-editor.org/rfc/rfc6749.html)
+* [`RFC 8414` - OAuth 2.0 Authorization Server Metadata](https://www.rfc-editor.org/rfc/rfc8414.html)
 * [`RFC 9068` - JSON Web Token (JWT) Profile for OAuth 2.0 Access Tokens](https://www.rfc-editor.org/rfc/rfc9068.html)
 * [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html)
 * [`RFC 7591` - OAuth 2.0 Dynamic Client Registration Protocol (DCR)](https://www.rfc-editor.org/rfc/rfc7591.html)
@@ -106,6 +107,7 @@ Verify the setup at http://localhost/.well-known/openid-configuration.
 - [Token Revocation](#token-revocation)
 - [Signing and Encryption](#signing-and-encryption)
 - [Scopes](#scopes)
+- [External Clients](#external-clients)
 - [Dynamic Client Registration](#dynamic-client-registration-dcr)
 - [Client ID Metadata Document](#client-id-metadata-document-cimd)
 - [RP Metadata Choices](#rp-metadata-choices)
@@ -908,6 +910,20 @@ op, _ := provider.New(
   ...,
 )
 ```
+
+## External Clients
+
+Load clients from your own store, without letting them register themselves:
+```go
+op, _ := provider.New(
+  ...,
+  provider.WithClientFunc(func(ctx context.Context, id string) (*goidc.Client, error) {
+    return clientStore.Client(ctx, id)
+  }),
+)
+```
+
+Return `goidc.ErrNotFound` for unknown clients, and a new client on each call so key rotation takes effect. Static clients, OpenID Federation and client ID metadata documents are checked first. It cannot be combined with DCR.
 
 ## [Dynamic Client Registration (DCR)](https://www.rfc-editor.org/rfc/rfc7591.html)
 

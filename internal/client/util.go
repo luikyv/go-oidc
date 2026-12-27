@@ -28,6 +28,10 @@ func Client(ctx oidc.Context, id string) (*goidc.Client, error) {
 		return cimdClient(ctx, id)
 	}
 
+	if ctx.ClientFunc != nil {
+		return ctx.Client(id)
+	}
+
 	if ctx.DCREnabled {
 		return ctx.DCRClient(id)
 	}

@@ -137,6 +137,10 @@ func New(cfg Config, opts ...Option) (*Provider, error) {
 		return nil, errors.New("client id metadata documents cannot be enabled with openid federation")
 	}
 
+	if op.config.ClientFunc != nil && op.config.DCREnabled {
+		return nil, errors.New("client function cannot be enabled with dynamic client registration")
+	}
+
 	if op.config.ConsumeJTIFunc == nil {
 		slog.Warn("ConsumeJTIFunc is not configured; JTI replay protection is disabled. Configure provider.WithJTIConsumer for production use.")
 	}

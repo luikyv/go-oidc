@@ -1693,6 +1693,20 @@ func WithStaticClients(cs ...*goidc.Client) Option {
 	}
 }
 
+// WithClientFunc loads clients from an external store without enabling dynamic
+// client registration. Static clients, OpenID Federation and client ID
+// metadata documents are checked first. It cannot be combined with
+// [WithDCR]. See [goidc.ClientFunc].
+func WithClientFunc(f goidc.ClientFunc) Option {
+	return func(p *Provider) error {
+		if f == nil {
+			return errors.New("client function is required")
+		}
+		p.config.ClientFunc = f
+		return nil
+	}
+}
+
 // ── OpenID Federation ─────────────────────────────────────────────────────────
 
 // OpenIDFedOption is an optional configuration for OpenID Federation.

@@ -1807,6 +1807,49 @@ func TestWithStaticClients(t *testing.T) {
 	}
 }
 
+func TestWithClientFunc(t *testing.T) {
+	tests := []struct {
+		name    string
+		f       goidc.ClientFunc
+		wantErr bool
+	}{
+		{
+			name: "sets the function without enabling dcr",
+			f: func(context.Context, string) (*goidc.Client, error) {
+				return nil, goidc.ErrNotFound
+			},
+		},
+		{
+			name:    "nil function",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &Provider{config: oidc.Configuration{}}
+
+			err := WithClientFunc(tt.f)(p)
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if p.config.ClientFunc == nil {
+				t.Error("ClientFunc is nil, want it set")
+			}
+			if p.config.DCREnabled {
+				t.Error("DCREnabled = true, want false")
+			}
+		})
+	}
+}
+
 func TestWithAuthPolicies(t *testing.T) {
 	p := &Provider{}
 	policy := goidc.AuthnPolicy{
