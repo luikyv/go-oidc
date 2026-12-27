@@ -241,6 +241,22 @@ func (ctx Context) OpenIDFedHTTPClient() *http.Client {
 	return ctx.OpenIDFedHTTPClientFunc(ctx)
 }
 
+func (ctx Context) CIMDSaveClient(client *goidc.Client) error {
+	return ctx.CIMDManager.SaveClient(ctx, client)
+}
+
+func (ctx Context) CIMDClient(id string) (*goidc.Client, error) {
+	return ctx.CIMDManager.Client(ctx, id)
+}
+
+func (ctx Context) CIMDHandleClient(client *goidc.Client) error {
+	return ctx.CIMDHandleClientFunc(ctx, client)
+}
+
+func (ctx Context) CIMDHTTPClient() *http.Client {
+	return ctx.CIMDHTTPClientFunc(ctx)
+}
+
 func (ctx Context) HandleDefaultPostLogout(session *goidc.LogoutSession) error {
 	return ctx.HandleDefaultPostLogoutFunc(ctx.Response, ctx.Request, session)
 }
@@ -845,6 +861,10 @@ func (ctx Context) OpenIDFedSign(claims any, opts *jose.SignerOptions, algs ...g
 
 func (ctx Context) TokenExchangeHandle(req goidc.TokenExchangeRequest) (goidc.TokenExchangeResult, error) {
 	return ctx.TokenExchangeHandleFunc(ctx, req)
+}
+
+func (ctx Context) AttestationIssuer(a goidc.ClientAttestation, c *goidc.Client) (goidc.AttestationIssuer, error) {
+	return ctx.AuthnMethodAttestationJWTIssuerFunc(ctx, a, c)
 }
 
 func (ctx Context) AuthnMethodAttestationJWTHTTPClient() *http.Client {

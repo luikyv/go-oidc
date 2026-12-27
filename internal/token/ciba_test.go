@@ -767,6 +767,9 @@ func TestGrantCIBARequest(t *testing.T) {
 				if len(manager.Tokens) != 0 {
 					t.Fatalf("len(Tokens) = %d, want 0", len(manager.Tokens))
 				}
+				if grants := oidctest.Grants(t, ctx); grants[0].RefreshToken != "" {
+					t.Errorf("grant.RefreshToken = %q, want empty until the auth_req_id is redeemed", grants[0].RefreshToken)
+				}
 			},
 		},
 		{
@@ -781,6 +784,10 @@ func TestGrantCIBARequest(t *testing.T) {
 				}
 				if body["id_token"] == "" {
 					t.Fatal("expected id_token in notification body")
+				}
+				grants := oidctest.Grants(t, ctx)
+				if grants[0].RefreshToken == "" || body["refresh_token"] != grants[0].RefreshToken {
+					t.Errorf("refresh_token = %v, want the grant's refresh token %q", body["refresh_token"], grants[0].RefreshToken)
 				}
 				if header.Get("Authorization") != "Bearer notification_token" {
 					t.Fatalf("Authorization = %q, want %q", header.Get("Authorization"), "Bearer notification_token")

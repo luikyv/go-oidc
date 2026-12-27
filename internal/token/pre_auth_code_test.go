@@ -126,6 +126,47 @@ func TestGeneratePreAuthCodeToken(t *testing.T) {
 			},
 		},
 		{
+			name: "self issuer success without scope",
+			setup: func(t *testing.T) (oidc.Context, request) {
+				ctx := oidctest.NewContext(t)
+				ctx.GrantTypes = append(ctx.GrantTypes, goidc.GrantPreAuthorizedCode)
+				ctx.VCIPreAuthCodeAnonymousAccessEnabled = true
+				ctx.VCIEnabled = true
+				ctx.VCISelfEnabled = true
+				ctx.VCISelfPreAuthCodeGrantEnabled = true
+				ctx.VCISelfPreAuthCodeGrantManager = oidctest.Manager(t, ctx)
+				ctx.VCISelfHost = "https://issuer.example.com"
+				ctx.Scopes = []goidc.Scope{goidc.NewScope("vc_scope1")}
+				ctx.VCIIssuers = []goidc.VCIssuer{
+					{
+						Issuer: ctx.VCISelfHost,
+						Configurations: []goidc.VCConfiguration{
+							{ID: "cred1", Scope: goidc.NewScope("vc_scope1")},
+						},
+					},
+				}
+				grant := &goidc.Grant{
+					ID:                   "grant_id",
+					Subject:              "subject",
+					Scopes:               "vc_scope1",
+					PreAuthCode:          "pre_auth_code",
+					PreAuthCodeExpiresAt: timeutil.TimestampNow() + 60,
+				}
+				if err := ctx.SaveGrant(grant); err != nil {
+					t.Fatalf("SaveGrant() error = %v", err)
+				}
+				return ctx, request{preAuthCode: "pre_auth_code"}
+			},
+			validate: func(t *testing.T, ctx oidc.Context, resp response) {
+				if resp.AccessToken == "" {
+					t.Fatal("expected access token")
+				}
+				if resp.Scopes != "vc_scope1" {
+					t.Fatalf("Scopes = %q, want %q", resp.Scopes, "vc_scope1")
+				}
+			},
+		},
+		{
 			name: "self issuer rejects invalid transaction code",
 			setup: func(t *testing.T) (oidc.Context, request) {
 				ctx := oidctest.NewContext(t)

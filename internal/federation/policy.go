@@ -1292,7 +1292,6 @@ type openIDProviderMetadataPolicy struct {
 	JARMContentEncAlgs                metadataOperators[[]goidc.ContentEncryptionAlgorithm] `json:"authorization_encryption_enc_values_supported"`
 	IssuerResponseParamEnabled        metadataOperators[bool]                               `json:"authorization_response_iss_parameter_supported"`
 	ClaimsParamEnabled                metadataOperators[bool]                               `json:"claims_parameter_supported"`
-	AuthDetailsEnabled                metadataOperators[bool]                               `json:"authorization_details_supported"`
 	AuthDetailTypesSupported          metadataOperators[[]goidc.AuthDetailType]             `json:"authorization_details_types_supported"`
 	DPoPSigAlgs                       metadataOperators[[]goidc.SignatureAlgorithm]         `json:"dpop_signing_alg_values_supported"`
 	TokenIntrospectionEndpoint        metadataOperators[string]                             `json:"introspection_endpoint"`
@@ -1355,7 +1354,6 @@ func (p openIDProviderMetadataPolicy) Validate() error {
 		p.JARMContentEncAlgs.Validate,
 		p.IssuerResponseParamEnabled.Validate,
 		p.ClaimsParamEnabled.Validate,
-		p.AuthDetailsEnabled.Validate,
 		p.AuthDetailTypesSupported.Validate,
 		p.DPoPSigAlgs.Validate,
 		p.TokenIntrospectionEndpoint.Validate,
@@ -1530,10 +1528,6 @@ func (high openIDProviderMetadataPolicy) Merge(low openIDProviderMetadataPolicy)
 	}
 
 	if high.ClaimsParamEnabled, err = high.ClaimsParamEnabled.Merge(low.ClaimsParamEnabled); err != nil {
-		return openIDProviderMetadataPolicy{}, err
-	}
-
-	if high.AuthDetailsEnabled, err = high.AuthDetailsEnabled.Merge(low.AuthDetailsEnabled); err != nil {
 		return openIDProviderMetadataPolicy{}, err
 	}
 
@@ -1772,10 +1766,6 @@ func (p openIDProviderMetadataPolicy) Apply(c goidc.Configuration) (goidc.Config
 	}
 
 	if c.ClaimsParamEnabled, err = p.ClaimsParamEnabled.Apply(c.ClaimsParamEnabled); err != nil {
-		return goidc.Configuration{}, err
-	}
-
-	if c.AuthDetailsEnabled, err = p.AuthDetailsEnabled.Apply(c.AuthDetailsEnabled); err != nil {
 		return goidc.Configuration{}, err
 	}
 

@@ -13,6 +13,16 @@
             "alg": "PS256",
             "dq": "vbUqig3gT49b37CnTC0px25JNHkPm5GP0yJ3mLGjotAhbErCUVqfQIOGwoKH0DhGV8i8nGir0jQD6SBZ6tE4mPoVYtOC3OS_Wwrqi1QrwddzNrzhBGhKb737St3WvYCyegHN0S2kTuIySsqV_EPBbu-J2P23Pit32exaocdHr70",
             "n": "xDKHQ767NSSmLD7VN511NZ4n8d_B0I1EoYLFHJBMrIJMsFhEkF5DmqKTEW-IaOJOA10h65mB9z99MOKqcnoK83M3n5H68ehhUfaA-WMdq8DXLZYXbYDvBa1x-GFCg09K63Zh4M_2f8EEEqP08MgsLGiemWPmLRhJMci2SnA63wmZY4uDu73OZiQ95pD4ub9L5XF9-PWnAbpGC5XcPergE2_BOLPa0rdfz-IkFLfSvcuQboZGUC2j5oKePGwKMAVJRkxYvJzvZyDh6aJ9nU3FOwB7LN-hyDGIvhGYjlXQbRQIqxa5TxCb5cCYyHl2FfVZCuRrsdQPA0CS0tcTpcwAOQ"
+        },
+        {
+            "alg": "ES256",
+            "crv": "P-256",
+            "d": "60sUdzgxE3sWK9Puaf0YiJHfRONxtDiwNq9EGbANhAI",
+            "kid": "client_one_ec",
+            "kty": "EC",
+            "use": "sig",
+            "x": "oGwCI54DSH82dCW3a7hQ9VKFwUpDx5jUSny_fnVHQgg",
+            "y": "9HGyHAx6Uo3H374ZGkG4H-HxvQ9WWWeCN67n0ydZ9Ck"
         }
     ]
 }

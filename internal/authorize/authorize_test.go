@@ -242,6 +242,9 @@ func TestInitAuth(t *testing.T) {
 				if grant.AuthCode == "" {
 					t.Fatal("expected authorization code to be persisted in the grant")
 				}
+				if grant.RefreshToken != "" {
+					t.Errorf("RefreshToken = %q, want empty until the code is redeemed", grant.RefreshToken)
+				}
 				if grant.Subject != "random_subject" {
 					t.Errorf("Subject = %q, want %q", grant.Subject, "random_subject")
 				}

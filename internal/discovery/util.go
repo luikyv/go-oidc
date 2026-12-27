@@ -32,10 +32,10 @@ func NewConfiguration(ctx oidc.Context) goidc.Configuration {
 		TokenAuthnSigAlgs:          ctx.TokenAuthnSigAlgs(),
 		IssuerResponseParamEnabled: ctx.IssuerRespParamEnabled,
 		ClaimsParamEnabled:         ctx.ClaimsParamEnabled,
-		AuthDetailsEnabled:         ctx.RAREnabled,
 		AuthDetailTypesSupported:   ctx.RARDetailTypes,
 		ACRs:                       ctx.ACRs,
 		DisplayValues:              ctx.DisplayValues,
+		CIMDEnabled:                ctx.CIMDEnabled,
 	}
 
 	if ctx.PAREnabled {

@@ -754,6 +754,39 @@ func TestAuthenticated(t *testing.T) {
 			wantErr: goidc.ErrorCodeInvalidClient,
 		},
 		{
+			name: "attestation issuer not trusted for the client",
+			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
+				ctx, c, issuerKey, clientKey := setUpAttestationAuthn(t)
+				var got goidc.ClientAttestation
+				ctx.AuthnMethodAttestationJWTIssuerFunc = func(_ context.Context, a goidc.ClientAttestation, client *goidc.Client) (goidc.AttestationIssuer, error) {
+					got = a
+					if client.ID == c.ID {
+						return goidc.AttestationIssuer{}, goidc.ErrNotFound
+					}
+					return goidc.AttestationIssuer{}, errors.New("unexpected client")
+				}
+
+				cnfJWK := jose.JSONWebKey{Key: clientKey.Public(), Algorithm: string(goidc.SigAlgES256)}
+				attestation := oidctest.SignWithOptions(t, map[string]any{
+					goidc.ClaimIssuer: "https://attester.example.com", goidc.ClaimSubject: c.ID,
+					goidc.ClaimExpiry: timeutil.TimestampNow() + 300, "cnf": map[string]any{"jwk": cnfJWK},
+				}, issuerKey, (&jose.SignerOptions{}).WithType("oauth-client-attestation+jwt"))
+				ctx.Request.Header.Set("Oauth-Client-Attestation", attestation)
+
+				return ctx, func(t *testing.T) {
+					want := goidc.ClientAttestation{
+						Issuer:    "https://attester.example.com",
+						KeyID:     issuerKey.KeyID,
+						Algorithm: goidc.SignatureAlgorithm(issuerKey.Algorithm),
+					}
+					if got != want {
+						t.Errorf("ClientAttestation = %+v, want %+v", got, want)
+					}
+				}
+			},
+			wantErr: goidc.ErrorCodeInvalidClient,
+		},
+		{
 			name: "attestation jwt invalid signature",
 			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
 				ctx, c, _, clientKey := setUpAttestationAuthn(t)
@@ -1545,11 +1578,14 @@ func setUpAttestationAuthn(t *testing.T) (
 		return srv.Client()
 	}
 
-	ctx.AuthnMethodAttestationJWTIssuers = []goidc.AttestationIssuer{
-		{
+	ctx.AuthnMethodAttestationJWTIssuerFunc = func(_ context.Context, a goidc.ClientAttestation, _ *goidc.Client) (goidc.AttestationIssuer, error) {
+		if a.Issuer != "https://attester.example.com" {
+			return goidc.AttestationIssuer{}, goidc.ErrNotFound
+		}
+		return goidc.AttestationIssuer{
 			Issuer:  "https://attester.example.com",
 			JWKSURI: srv.URL + "/jwks",
-		},
+		}, nil
 	}
 
 	c = &goidc.Client{

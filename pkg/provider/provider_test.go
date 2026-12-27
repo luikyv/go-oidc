@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -326,6 +327,26 @@ func TestDefaultHTTPClientFuncDoesNotFollowRedirects(t *testing.T) {
 	}
 }
 
+func TestDefaultCIMDHTTPClientFuncRefusesNonPublicAddresses(t *testing.T) {
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		called = true
+	}))
+	defer server.Close()
+
+	resp, err := defaultCIMDHTTPClientFunc(context.Background()).Get(server.URL)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("expected an error connecting to a loopback address")
+	}
+	if !strings.Contains(err.Error(), "are not allowed") {
+		t.Fatalf("error = %v, want the address to be refused", err)
+	}
+	if called {
+		t.Fatal("default CIMD HTTP client reached a loopback address")
+	}
+}
+
 func TestNew_ValidationErrors(t *testing.T) {
 	issuer := "https://example.com"
 	var jwksFunc goidc.JWKSFunc = func(ctx context.Context) (goidc.JSONWebKeySet, error) {
@@ -405,6 +426,19 @@ func TestNew_ValidationErrors(t *testing.T) {
 				)),
 			},
 			wantErr: "WithVCISelfJWTIssuer requires either JWKS or JWKS URI, not both",
+		},
+		{
+			name: "cimd cannot be enabled with openid federation",
+			opts: []Option{
+				WithClientIDMetadataDocument(storage.NewManager(100)),
+				WithOpenIDFederation(OpenIDFedConfig{
+					JWKSFunc:       jwksFunc,
+					SigAlg:         goidc.SigAlgPS256,
+					AuthorityHints: []string{"https://authority.example.com"},
+					TrustedAnchors: []string{"https://anchor.example.com"},
+				}),
+			},
+			wantErr: "client id metadata documents cannot be enabled with openid federation",
 		},
 	}
 

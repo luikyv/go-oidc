@@ -268,17 +268,15 @@ func TestStartDeviceAuth(t *testing.T) {
 				}
 				grant := grants[0]
 				wantGrant := goidc.Grant{
-					ID:                    grant.ID,
-					CreatedAt:             grant.CreatedAt,
-					RefreshToken:          grant.RefreshToken,
-					RefreshTokenExpiresAt: grant.RefreshTokenExpiresAt,
-					Subject:               "random_subject",
-					Username:              "random_username",
-					ClientID:              client.ID,
-					Scopes:                client.ScopeIDs,
-					DeviceCode:            "random_device_code",
-					DeviceCodeExpiresAt:   grant.DeviceCodeExpiresAt,
-					Store:                 grant.Store,
+					ID:                  grant.ID,
+					CreatedAt:           grant.CreatedAt,
+					Subject:             "random_subject",
+					Username:            "random_username",
+					ClientID:            client.ID,
+					Scopes:              client.ScopeIDs,
+					DeviceCode:          "random_device_code",
+					DeviceCodeExpiresAt: grant.DeviceCodeExpiresAt,
+					Store:               grant.Store,
 					AuthParams: goidc.AuthorizationParameters{
 						Scopes: client.ScopeIDs,
 					},
