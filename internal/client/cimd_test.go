@@ -131,7 +131,7 @@ func TestCIMDClient(t *testing.T) {
 				if test.doc != nil {
 					doc = test.doc(clientID)
 				}
-				_ = json.NewEncoder(w).Encode(doc)
+				_ = json.NewEncoder(w).Encode(doc) //nolint:errchkjson
 			}))
 			defer server.Close()
 
@@ -223,7 +223,7 @@ func TestCIMDClient_Cache(t *testing.T) {
 				if test.cacheControl != "" {
 					w.Header().Set("Cache-Control", test.cacheControl)
 				}
-				_ = json.NewEncoder(w).Encode(validCIMD(clientID))
+				_ = json.NewEncoder(w).Encode(validCIMD(clientID)) //nolint:errchkjson
 			}))
 			defer server.Close()
 
@@ -269,7 +269,7 @@ func TestCIMDClient_HandleClient(t *testing.T) {
 	// Given.
 	var clientID string
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(validCIMD(clientID))
+		_ = json.NewEncoder(w).Encode(validCIMD(clientID)) //nolint:errchkjson
 	}))
 	defer server.Close()
 

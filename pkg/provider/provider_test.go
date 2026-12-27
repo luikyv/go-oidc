@@ -336,7 +336,7 @@ func TestDefaultCIMDHTTPClientFuncRefusesNonPublicAddresses(t *testing.T) {
 
 	resp, err := defaultCIMDHTTPClientFunc(context.Background()).Get(server.URL)
 	if err == nil {
-		resp.Body.Close() //nolint:errcheck
+		resp.Body.Close()
 		t.Fatal("expected an error connecting to a loopback address")
 	}
 	if !strings.Contains(err.Error(), "are not allowed") {
