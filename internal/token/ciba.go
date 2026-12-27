@@ -72,6 +72,14 @@ func GrantCIBARequest(ctx oidc.Context, authReqID string) error {
 	if err != nil {
 		return err
 	}
+	// Push mode delivers the tokens now. In poll and ping modes, the refresh
+	// token is issued when the client redeems the auth_req_id.
+	if c.CIBATokenDeliveryMode == goidc.CIBADeliveryModePush {
+		issueRefreshToken(ctx, c, grant)
+	}
+	if err := ctx.SaveGrant(grant); err != nil {
+		return err
+	}
 
 	as.Status = goidc.StatusSuccess
 	if err := ctx.CIBASaveSession(as); err != nil {
@@ -276,6 +284,7 @@ func generateCIBAToken(ctx oidc.Context, req request) (response, error) {
 		grant.JWKThumbprint = dpopThumbprint(ctx)
 		grant.CertThumbprint = tlsThumbprint(ctx)
 		grant.AuthReqIDConsumedAt = timeutil.TimestampNow()
+		issueRefreshToken(ctx, c, grant)
 		if err := ctx.SaveGrant(grant); err != nil {
 			return response{}, err
 		}

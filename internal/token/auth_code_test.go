@@ -96,6 +96,9 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 				})); diff != "" {
 					t.Error(diff)
 				}
+				if grant.RefreshToken == "" {
+					t.Error("expected the refresh token to be issued at redemption")
+				}
 				if resp.RefreshToken != grant.RefreshToken {
 					t.Errorf("RefreshToken = %q, want %q", resp.RefreshToken, grant.RefreshToken)
 				}

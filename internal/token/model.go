@@ -66,19 +66,18 @@ func NewGrant(ctx oidc.Context, c *goidc.Client, opts GrantOptions) (*goidc.Gran
 		return nil, err
 	}
 
+	return grant, nil
+}
+
+// issueRefreshToken sets a refresh token on the grant if it should have one.
+func issueRefreshToken(ctx oidc.Context, c *goidc.Client, grant *goidc.Grant) {
 	if slices.Contains(ctx.GrantTypes, goidc.GrantRefreshToken) && slices.Contains(c.GrantTypes, goidc.GrantRefreshToken) &&
-		ctx.RefreshTokenShouldIssue(c, grant) && opts.Subject != c.ID {
+		ctx.RefreshTokenShouldIssue(c, grant) && grant.Subject != c.ID {
 		grant.RefreshToken = ctx.RefreshToken()
 		if ctx.RefreshTokenLifetimeSecs != 0 {
 			grant.RefreshTokenExpiresAt = timeutil.TimestampNow() + ctx.RefreshTokenLifetimeSecs
 		}
 	}
-
-	if err := ctx.SaveGrant(grant); err != nil {
-		return nil, err
-	}
-
-	return grant, nil
 }
 
 type IDTokenOptions struct {

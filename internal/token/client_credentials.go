@@ -57,6 +57,9 @@ func generateClientCredentialsToken(ctx oidc.Context, req request) (response, er
 	if err != nil {
 		return response{}, err
 	}
+	if err := ctx.SaveGrant(grant); err != nil {
+		return response{}, err
+	}
 
 	tkn, tokenValue, err := Issue(ctx, grant, c, nil)
 	if err != nil {

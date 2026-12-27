@@ -327,6 +327,9 @@ func authenticate(ctx oidc.Context, as *goidc.AuthnSession, c *goidc.Client) err
 		if err != nil {
 			return fmt.Errorf("could not generate the grant for the authentication session: %w", err)
 		}
+		if err := ctx.SaveGrant(grant); err != nil {
+			return err
+		}
 
 		redirectParams := response{
 			authorizationCode: grant.AuthCode,

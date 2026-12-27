@@ -123,6 +123,7 @@ func generatePreAuthCodeToken(ctx oidc.Context, req request) (response, error) {
 			g.JWKThumbprint = dpopThumbprint(ctx)
 			g.CertThumbprint = tlsThumbprint(ctx)
 			g.PreAuthCodeConsumedAt = timeutil.TimestampNow()
+			issueRefreshToken(ctx, c, g)
 			if err := ctx.SaveGrant(g); err != nil {
 				return nil, err
 			}
@@ -184,6 +185,10 @@ func generatePreAuthCodeToken(ctx oidc.Context, req request) (response, error) {
 				ClientCertThumbprint: tlsThumbprint(ctx),
 			})
 			if err != nil {
+				return nil, err
+			}
+			issueRefreshToken(ctx, c, g)
+			if err := ctx.SaveGrant(g); err != nil {
 				return nil, err
 			}
 			return g, nil
