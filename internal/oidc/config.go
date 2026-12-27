@@ -67,7 +67,7 @@ type Configuration struct {
 	AuthnMethodDefault                      goidc.AuthnMethod
 	AuthnMethodPrivateKeyJWTSigAlgs         []goidc.SignatureAlgorithm
 	AuthnMethodSecretJWTSigAlgs             []goidc.SignatureAlgorithm
-	AuthnMethodAttestationJWTIssuers        []goidc.AttestationIssuer
+	AuthnMethodAttestationJWTIssuerFunc     goidc.AttestationIssuerFunc
 	AuthnMethodAttestationJWTHTTPClientFunc goidc.HTTPClientFunc
 
 	TokenEndpoint          string
@@ -239,6 +239,14 @@ type Configuration struct {
 	OpenIDFedHTTPClientFunc               goidc.HTTPClientFunc
 	OpenIDFedHandleClientFunc             goidc.HandleClientFunc
 	OpenIDFedEntityJWKSFunc               func(ctx Context, id string) (goidc.JSONWebKeySet, error)
+
+	CIMDEnabled          bool
+	CIMDManager          goidc.CIMDManager
+	CIMDHTTPClientFunc   goidc.HTTPClientFunc
+	CIMDHandleClientFunc goidc.HandleClientFunc
+	// CIMDLifetimeSecs is how long a fetched document is cached when it has
+	// no Cache-Control max-age, and the upper bound when it has one.
+	CIMDLifetimeSecs int
 
 	LogoutEnabled               bool
 	LogoutEndpoint              string

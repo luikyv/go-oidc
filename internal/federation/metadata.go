@@ -126,9 +126,6 @@ func (subordinate metadata) Merge(config metadata) (metadata, error) {
 			if sub.ClaimsParamEnabled {
 				merged.ClaimsParamEnabled = sub.ClaimsParamEnabled
 			}
-			if sub.AuthDetailsEnabled {
-				merged.AuthDetailsEnabled = sub.AuthDetailsEnabled
-			}
 			if sub.AuthDetailTypesSupported != nil {
 				merged.AuthDetailTypesSupported = sub.AuthDetailTypesSupported
 			}

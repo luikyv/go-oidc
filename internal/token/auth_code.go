@@ -89,6 +89,7 @@ func generateAuthCodeToken(ctx oidc.Context, req request) (response, error) {
 		grant.JWKThumbprint = dpopThumbprint(ctx)
 		grant.CertThumbprint = tlsThumbprint(ctx)
 		grant.AuthCodeConsumedAt = timeutil.TimestampNow()
+		issueRefreshToken(ctx, c, grant)
 		if err := ctx.SaveGrant(grant); err != nil {
 			return response{}, err
 		}

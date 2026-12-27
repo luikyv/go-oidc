@@ -133,7 +133,7 @@ func authenticateDevice(ctx oidc.Context, as *goidc.AuthnSession) error {
 			return fmt.Errorf("could not save the device session: %w", err)
 		}
 
-		_, err = token.NewGrant(ctx, c, token.GrantOptions{
+		grant, err := token.NewGrant(ctx, c, token.GrantOptions{
 			Type:                goidc.GrantDeviceCode,
 			Subject:             as.Subject,
 			Username:            as.Username,
@@ -149,6 +149,9 @@ func authenticateDevice(ctx oidc.Context, as *goidc.AuthnSession) error {
 		})
 		if err != nil {
 			return fmt.Errorf("could not generate the grant for the device session: %w", err)
+		}
+		if err := ctx.SaveGrant(grant); err != nil {
+			return err
 		}
 
 		return ctx.DeviceAuthRenderConfirmation()

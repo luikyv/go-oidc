@@ -86,25 +86,23 @@ func Client(id string, scopes ...goidc.Scope) (*goidc.Client, goidc.JSONWebKeySe
 
 	publicJWKS := jwks.Public()
 	return &goidc.Client{
-		ID: id,
-		ClientMeta: goidc.ClientMeta{
-			ScopeIDs: strings.Join(scopesIDs, " "),
-			JWKS:     &publicJWKS,
-			GrantTypes: []goidc.GrantType{
-				goidc.GrantAuthorizationCode,
-				goidc.GrantRefreshToken,
-				goidc.GrantImplicit,
-				goidc.GrantClientCredentials,
-			},
-			ResponseTypes: []goidc.ResponseType{
-				goidc.ResponseTypeCode,
-				goidc.ResponseTypeCodeAndIDToken,
-			},
-			RedirectURIs: []string{
-				"https://localhost/callback",
-				"https://localhost.emobix.co.uk:8443/test/a/goidc/callback",
-				"https://localhost.emobix.co.uk:8443/test/a/goidc/callback?dummy1=lorem&dummy2=ipsum",
-			},
+		ID:       id,
+		ScopeIDs: strings.Join(scopesIDs, " "),
+		JWKS:     &publicJWKS,
+		GrantTypes: []goidc.GrantType{
+			goidc.GrantAuthorizationCode,
+			goidc.GrantRefreshToken,
+			goidc.GrantImplicit,
+			goidc.GrantClientCredentials,
+		},
+		ResponseTypes: []goidc.ResponseType{
+			goidc.ResponseTypeCode,
+			goidc.ResponseTypeCodeAndIDToken,
+		},
+		RedirectURIs: []string{
+			"https://localhost/callback",
+			"https://localhost.emobix.co.uk:8443/test/a/goidc/callback",
+			"https://localhost.emobix.co.uk:8443/test/a/goidc/callback?dummy1=lorem&dummy2=ipsum",
 		},
 	}, jwks
 }

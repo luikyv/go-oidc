@@ -71,6 +71,12 @@ func TestGenerateDeviceCodeToken(t *testing.T) {
 				if grant.DeviceCodeConsumedAt == 0 {
 					t.Fatal("expected device code to be marked as consumed")
 				}
+				if grant.RefreshToken == "" {
+					t.Error("expected the refresh token to be issued at redemption")
+				}
+				if resp.RefreshToken != grant.RefreshToken {
+					t.Errorf("RefreshToken = %q, want %q", resp.RefreshToken, grant.RefreshToken)
+				}
 
 				claims, err := oidctest.SafeClaims(resp.AccessToken, oidctest.PrivateJWKS(t, ctx).Keys[0])
 				if err != nil {

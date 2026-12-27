@@ -2805,55 +2805,28 @@ func TestWithSelfSignedTLSAuthn(t *testing.T) {
 func TestWithAttestationJWTAuthn(t *testing.T) {
 	p := &Provider{}
 	issuer := goidc.AttestationIssuer{Issuer: "https://attester.example.com", JWKSURI: "https://attester.example.com/jwks"}
-	if err := WithAttestationJWTAuthn([]goidc.AttestationIssuer{issuer})(p); err != nil {
+	f := func(context.Context, goidc.ClientAttestation, *goidc.Client) (goidc.AttestationIssuer, error) {
+		return issuer, nil
+	}
+	if err := WithAttestationJWTAuthn(f)(p); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	wantMethods := []goidc.AuthnMethod{goidc.AuthnMethodAttestationJWT}
 	if diff := cmp.Diff(p.config.AuthnMethods, wantMethods); diff != "" {
 		t.Error(diff)
 	}
-	wantIssuers := []goidc.AttestationIssuer{issuer}
-	if diff := cmp.Diff(p.config.AuthnMethodAttestationJWTIssuers, wantIssuers); diff != "" {
-		t.Error(diff)
+	if p.config.AuthnMethodAttestationJWTIssuerFunc == nil {
+		t.Error("the attestation issuer function was not set")
 	}
 }
 
 func TestWithAttestationJWTAuthnValidation(t *testing.T) {
-	tests := []struct {
-		name    string
-		issuers []goidc.AttestationIssuer
-		wantErr string
-	}{
-		{
-			name:    "requires issuers",
-			wantErr: "at least one attestation issuer is required",
-		},
-		{
-			name: "requires issuer",
-			issuers: []goidc.AttestationIssuer{
-				{JWKSURI: "https://attester.example.com/jwks"},
-			},
-			wantErr: "attestation issuer cannot be empty",
-		},
-		{
-			name: "requires key source",
-			issuers: []goidc.AttestationIssuer{
-				{Issuer: "https://attester.example.com"},
-			},
-			wantErr: "attestation issuer \"https://attester.example.com\" requires either JWKSURI or JWKSFunc",
-		},
+	err := WithAttestationJWTAuthn(nil)(&Provider{})
+	if err == nil {
+		t.Fatal("WithAttestationJWTAuthn() error = nil, want non-nil")
 	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			err := WithAttestationJWTAuthn(test.issuers)(&Provider{})
-			if err == nil {
-				t.Fatal("WithAttestationJWTAuthn() error = nil, want non-nil")
-			}
-			if got := err.Error(); got != test.wantErr {
-				t.Fatalf("WithAttestationJWTAuthn() error = %q, want %q", got, test.wantErr)
-			}
-		})
+	if got, want := err.Error(), "the attestation issuer function cannot be nil"; got != want {
+		t.Fatalf("WithAttestationJWTAuthn() error = %q, want %q", got, want)
 	}
 }
 

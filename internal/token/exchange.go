@@ -117,6 +117,10 @@ func generateExchangeToken(ctx oidc.Context, req request) (response, error) {
 	if err != nil {
 		return response{}, err
 	}
+	issueRefreshToken(ctx, c, grant)
+	if err := ctx.SaveGrant(grant); err != nil {
+		return response{}, err
+	}
 
 	switch req.requestedTokenType {
 	case goidc.TokenTypeIdentifierIDToken:

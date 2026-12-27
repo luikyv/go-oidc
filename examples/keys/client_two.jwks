@@ -13,6 +13,16 @@
             "alg": "PS256",
             "dq": "IYkhYylt3GnZF1JLPa7sr1b8CgUub9NCJdCOKwzu1D7iKsurPql06cVEY5Si1Jn-lxU5gTvuCmffboNNFAMMmKdwGfM3qwz_GmZENvxasXagDyPRk0UDlUNnLorjUOXk5QgbFZracplal0A6jRPnRSnowjF_4roTmw6gLs9Sd5M",
             "n": "sSfqkTVsCg62HTvblCPYc3l_NjST3_qeMcLA8h4LF44u7NaRX16rP81MLCYwyCOKDcRVatT9D3pax8S5z0scVHBhcK559qQPHmUq6UyyTubqZvLw2TeIjH8ShcP5mv4jsgAcvArCogoEkX0efqJ8e7BDvsBZH2H4FRUHTN1HIWObm67jtNcfru7hY5XUFprZopYJfmP9LynPvmKtyIuE4S1FFTDhxwQ_hCpC3MZdKOAE1QQlSpSCsyr6iT-_6j9FQbs0SEwte2TcNMKeSt_ziJOsMHYp9P_tbmGMmgqd0qHB1OOIfe4o3pK-fORkOyvZ6ZMLbOeYUf4u6tu4MrKRzw"
+        },
+        {
+            "alg": "ES256",
+            "crv": "P-256",
+            "d": "gXyLIFecDNsR89e7QVUBQHt6EnL0wLZCpbw4CUvWspo",
+            "kid": "client_two_ec",
+            "kty": "EC",
+            "use": "sig",
+            "x": "DljMz3TKLO0XTqjbCbgyz616gbLFa0SuRxA9mLkJlb0",
+            "y": "dYBrVlJiY9zT2QQd8MVHh2kYbQysRycrzohBukN2ZTk"
         }
     ]
 }

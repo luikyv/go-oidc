@@ -93,7 +93,6 @@ func TestOIDCConfig(t *testing.T) {
 		SubIdentifierTypes:         ctx.SubIdentifierTypes,
 		IssuerResponseParamEnabled: ctx.IssuerRespParamEnabled,
 		ClaimsParamEnabled:         ctx.ClaimsParamEnabled,
-		AuthDetailsEnabled:         ctx.RAREnabled,
 		AuthDetailTypesSupported:   []goidc.AuthDetailType{"detail_type"},
 		ACRs:                       []goidc.ACR{"0"},
 		DisplayValues: []goidc.DisplayValue{
@@ -214,7 +213,6 @@ func TestOIDCConfig_WithVariants(t *testing.T) {
 		SubIdentifierTypes:         ctx.SubIdentifierTypes,
 		IssuerResponseParamEnabled: ctx.IssuerRespParamEnabled,
 		ClaimsParamEnabled:         ctx.ClaimsParamEnabled,
-		AuthDetailsEnabled:         ctx.RAREnabled,
 		AuthDetailTypesSupported:   []goidc.AuthDetailType{"detail_type"},
 		ACRs:                       []goidc.ACR{"0"},
 		DisplayValues: []goidc.DisplayValue{
