@@ -2,6 +2,7 @@ package token
 
 import (
 	"context"
+	"crypto"
 	"crypto/x509"
 	"errors"
 	"net/http"
@@ -61,6 +62,7 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 		name            string
 		setup           func() (oidc.Context, request, *goidc.Client, *goidc.Grant)
 		wantErr         goidc.ErrorCode
+		wantServerErr   bool
 		wantDescription string
 		wantWrappedErr  string
 		validate        func(*testing.T, oidc.Context, response, *goidc.Client, *goidc.Grant)
@@ -883,8 +885,32 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 				if len(grants) != 1 {
 					t.Fatalf("len(grants) = %d, want 1", len(grants))
 				}
-				if grants[0].RevokedAt == 0 {
-					t.Fatal("expected grant to be revoked")
+				if grants[0].RevokedAt != 0 {
+					t.Fatal("expected grant not to be revoked")
+				}
+			},
+		},
+		{
+			name: "consumed auth code presented by another client",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				grant.ClientID = "different_client"
+				grant.AuthCodeConsumedAt = timeutil.TimestampNow()
+				if err := ctx.SaveGrant(grant); err != nil {
+					t.Fatalf("error while updating the grant: %v", err)
+				}
+				return ctx, req, c, grant
+			},
+			wantErr:         goidc.ErrorCodeInvalidGrant,
+			wantDescription: "invalid grant",
+			wantWrappedErr:  "the authorization code belongs to a different client",
+			validate: func(t *testing.T, ctx oidc.Context, _ response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].RevokedAt != 0 {
+					t.Fatal("expected grant not to be revoked")
 				}
 			},
 		},
@@ -903,8 +929,8 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 				if len(grants) != 1 {
 					t.Fatalf("len(grants) = %d, want 1", len(grants))
 				}
-				if grants[0].RevokedAt == 0 {
-					t.Fatal("expected grant to be revoked")
+				if grants[0].RevokedAt != 0 {
+					t.Fatal("expected grant not to be revoked")
 				}
 			},
 		},
@@ -940,6 +966,26 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "server error does not revoke the grant",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				ctx.SignerFunc = func(context.Context, goidc.SignatureAlgorithm) (string, crypto.Signer, error) {
+					return "", nil, errors.New("signer unavailable")
+				}
+				return ctx, req, c, grant
+			},
+			wantServerErr: true,
+			validate: func(t *testing.T, ctx oidc.Context, _ response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].RevokedAt != 0 {
+					t.Fatal("expected grant not to be revoked")
+				}
+			},
+		},
 	}
 
 	for _, test := range tests {
@@ -951,8 +997,15 @@ func TestGenerateAuthCodeToken(t *testing.T) {
 			resp, err := generateToken(ctx, req)
 
 			// Then.
-			if gotErr, wantErr := err != nil, test.wantErr != ""; gotErr != wantErr {
-				t.Fatalf("got err=%v, wantErr=%v", err, test.wantErr)
+			if gotErr, wantErr := err != nil, test.wantErr != "" || test.wantServerErr; gotErr != wantErr {
+				t.Fatalf("got err=%v, wantErr=%v", err, wantErr)
+			}
+
+			if test.wantServerErr {
+				var oidcErr goidc.Error
+				if errors.As(err, &oidcErr) {
+					t.Fatalf("got client error %v, want a server error", err)
+				}
 			}
 
 			if test.wantErr != "" {

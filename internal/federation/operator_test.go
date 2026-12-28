@@ -646,6 +646,83 @@ func TestMetadataOperators_Merge(t *testing.T) {
 				Essential: true,
 			},
 		},
+		// Slice values are compared as sets.
+		testCaseMetadataOperatorsMerge[[]string]{
+			highOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "b"}},
+			},
+			lowOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"b", "a"}},
+			},
+			want: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "b"}},
+			},
+		},
+		testCaseMetadataOperatorsMerge[[]string]{
+			highOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "a", "b"}},
+			},
+			lowOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "b"}},
+			},
+			want: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "a", "b"}},
+			},
+		},
+		testCaseMetadataOperatorsMerge[[]string]{
+			highOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "b"}},
+			},
+			lowOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "a"}},
+			},
+			wantErr: true,
+		},
+		// Object values, as decoded from JSON, aren't hashable.
+		testCaseMetadataOperatorsMerge[[]any]{
+			highOps: metadataOperators[[]any]{
+				Add: []any{map[string]any{"a": 1.0}},
+			},
+			lowOps: metadataOperators[[]any]{
+				Add: []any{map[string]any{"a": 1.0}, "b"},
+			},
+			want: metadataOperators[[]any]{
+				Add: []any{map[string]any{"a": 1.0}, "b"},
+			},
+		},
+		testCaseMetadataOperatorsMerge[[]any]{
+			highOps: metadataOperators[[]any]{
+				SubsetOf: []any{map[string]any{"a": 1.0}, "b", "c"},
+			},
+			lowOps: metadataOperators[[]any]{
+				SubsetOf: []any{map[string]any{"a": 1.0}, "c"},
+			},
+			want: metadataOperators[[]any]{
+				SubsetOf: []any{map[string]any{"a": 1.0}, "c"},
+			},
+		},
+		testCaseMetadataOperatorsMerge[[]any]{
+			highOps: metadataOperators[[]any]{
+				SupersetOf: []any{map[string]any{"a": 1.0}},
+			},
+			lowOps: metadataOperators[[]any]{
+				SupersetOf: []any{map[string]any{"a": 1.0}, "b"},
+			},
+			want: metadataOperators[[]any]{
+				SupersetOf: []any{map[string]any{"a": 1.0}, "b"},
+			},
+		},
+		testCaseMetadataOperatorsMerge[any]{
+			highOps: metadataOperators[any]{
+				OneOf: []any{map[string]any{"a": 1.0}, "b"},
+			},
+			lowOps: metadataOperators[any]{
+				OneOf: []any{map[string]any{"a": 1.0}, "c"},
+			},
+			want: metadataOperators[any]{
+				OneOf: []any{map[string]any{"a": 1.0}},
+			},
+		},
 	}
 
 	for i, testCase := range testCases {
@@ -1062,6 +1139,35 @@ func TestMetadataOperators_Apply(t *testing.T) {
 			},
 			field:   nil,
 			wantErr: true,
+		},
+		// Object values, as decoded from JSON, aren't hashable.
+		testCaseMetadataOperatorsApply[[]any]{
+			ops: metadataOperators[[]any]{
+				Add: []any{map[string]any{"a": 1.0}},
+			},
+			field: []any{"c", map[string]any{"a": 1.0}},
+			want:  []any{"c", map[string]any{"a": 1.0}},
+		},
+		testCaseMetadataOperatorsApply[[]any]{
+			ops: metadataOperators[[]any]{
+				SubsetOf: []any{map[string]any{"a": 1.0}, "c"},
+			},
+			field: []any{map[string]any{"a": 1.0}},
+			want:  []any{map[string]any{"a": 1.0}},
+		},
+		testCaseMetadataOperatorsApply[[]any]{
+			ops: metadataOperators[[]any]{
+				SubsetOf: []any{map[string]any{"a": 1.0}, "c"},
+			},
+			field:   []any{map[string]any{"a": 2.0}},
+			wantErr: true,
+		},
+		testCaseMetadataOperatorsApply[[]any]{
+			ops: metadataOperators[[]any]{
+				SupersetOf: []any{map[string]any{"a": 1.0}},
+			},
+			field: []any{map[string]any{"a": 1.0}, "c"},
+			want:  []any{map[string]any{"a": 1.0}, "c"},
 		},
 	}
 
