@@ -646,6 +646,38 @@ func TestMetadataOperators_Merge(t *testing.T) {
 				Essential: true,
 			},
 		},
+		// Slice values are compared as sets.
+		testCaseMetadataOperatorsMerge[[]string]{
+			highOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "b"}},
+			},
+			lowOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"b", "a"}},
+			},
+			want: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "b"}},
+			},
+		},
+		testCaseMetadataOperatorsMerge[[]string]{
+			highOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "a", "b"}},
+			},
+			lowOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "b"}},
+			},
+			want: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "a", "b"}},
+			},
+		},
+		testCaseMetadataOperatorsMerge[[]string]{
+			highOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "b"}},
+			},
+			lowOps: metadataOperators[[]string]{
+				Value: nullable[[]string]{Set: true, Value: []string{"a", "a"}},
+			},
+			wantErr: true,
+		},
 		// Object values, as decoded from JSON, aren't hashable.
 		testCaseMetadataOperatorsMerge[[]any]{
 			highOps: metadataOperators[[]any]{

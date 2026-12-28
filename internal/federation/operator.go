@@ -562,25 +562,12 @@ func deepContains[T any](s []T, e T) bool {
 	})
 }
 
+// compare reports whether two operator values are equal. Slices are compared
+// as sets, ignoring order and duplicates.
 func compare(x, y any) bool {
 	if isSlice(x) && isSlice(y) {
-		return compareSlices(x, y)
+		return isSubset(x, y) && isSubset(y, x)
 	}
 
 	return reflect.DeepEqual(x, y)
-}
-
-func compareSlices(x, y any) bool {
-	vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
-	if vx.Len() != vy.Len() {
-		return false
-	}
-
-	for i := 0; i < vy.Len(); i++ {
-		if !containsValue(vx, vy.Index(i).Interface()) {
-			return false
-		}
-	}
-
-	return true
 }
