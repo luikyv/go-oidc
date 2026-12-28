@@ -485,22 +485,11 @@ func mergeSlices[T any](slice1, slice2 T) (T, error) {
 	v1 := reflect.ValueOf(slice1)
 	v2 := reflect.ValueOf(slice2)
 	result := reflect.MakeSlice(v1.Type(), 0, v1.Len()+v2.Len())
-	// Use a map to track unique elements.
-	unique := make(map[any]struct{})
-
-	for i := 0; i < v1.Len(); i++ {
-		elem := v1.Index(i).Interface()
-		if _, exists := unique[elem]; !exists {
-			unique[elem] = struct{}{}
-			result = reflect.Append(result, v1.Index(i))
-		}
-	}
-
-	for i := 0; i < v2.Len(); i++ {
-		elem := v2.Index(i).Interface()
-		if _, exists := unique[elem]; !exists {
-			unique[elem] = struct{}{}
-			result = reflect.Append(result, v2.Index(i))
+	for _, v := range []reflect.Value{v1, v2} {
+		for i := 0; i < v.Len(); i++ {
+			if !containsValue(result, v.Index(i).Interface()) {
+				result = reflect.Append(result, v.Index(i))
+			}
 		}
 	}
 
@@ -517,20 +506,8 @@ func intersectSlices[T any](slice1, slice2 T) (T, error) {
 	v1 := reflect.ValueOf(slice1)
 	v2 := reflect.ValueOf(slice2)
 	result := reflect.MakeSlice(v1.Type(), 0, 0)
-	// Use a map to track unique elements.
-	unique := make(map[any]struct{})
-
-	for i := 0; i < v1.Len(); i++ {
-		elem := v1.Index(i).Interface()
-		if _, exists := unique[elem]; !exists {
-			unique[elem] = struct{}{}
-		}
-	}
-
 	for i := 0; i < v2.Len(); i++ {
-		elem := v2.Index(i).Interface()
-		if _, exists := unique[elem]; exists {
-			unique[elem] = struct{}{}
+		if containsValue(v1, v2.Index(i).Interface()) {
 			result = reflect.Append(result, v2.Index(i))
 		}
 	}
@@ -553,21 +530,25 @@ func isSubset[T any](subset, superset T) bool {
 
 	subsetV := reflect.ValueOf(subset)
 	supersetV := reflect.ValueOf(superset)
-
-	// Use a map to track elements in superset.
-	set := make(map[any]struct{})
-	for i := 0; i < supersetV.Len(); i++ {
-		set[supersetV.Index(i).Interface()] = struct{}{}
-	}
-
-	// Check if all elements of slice1 are in slice2.
 	for i := 0; i < subsetV.Len(); i++ {
-		if _, exists := set[subsetV.Index(i).Interface()]; !exists {
+		if !containsValue(supersetV, subsetV.Index(i).Interface()) {
 			return false
 		}
 	}
 
 	return true
+}
+
+// containsValue reports whether the slice v holds an element equal to x.
+// Values are compared with reflect.DeepEqual instead of map keys, since policy
+// values decoded from JSON can be objects or arrays, which aren't hashable.
+func containsValue(v reflect.Value, x any) bool {
+	for i := 0; i < v.Len(); i++ {
+		if reflect.DeepEqual(v.Index(i).Interface(), x) {
+			return true
+		}
+	}
+	return false
 }
 
 func isSlice(v any) bool {
@@ -595,14 +576,8 @@ func compareSlices(x, y any) bool {
 		return false
 	}
 
-	match := make(map[any]struct{})
-	for i := 0; i < vx.Len(); i++ {
-		match[vx.Index(i).Interface()] = struct{}{}
-	}
-
 	for i := 0; i < vy.Len(); i++ {
-		val := vy.Index(i).Interface()
-		if _, ok := match[val]; !ok {
+		if !containsValue(vx, vy.Index(i).Interface()) {
 			return false
 		}
 	}

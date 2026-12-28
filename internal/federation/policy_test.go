@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/luikyv/go-oidc/internal/client"
 	"github.com/luikyv/go-oidc/internal/oidctest"
 	"github.com/luikyv/go-oidc/pkg/goidc"
@@ -202,6 +203,33 @@ func TestOpenIDClientMetadataPolicy_Merge_WithCustomAttributes(t *testing.T) {
 	}
 	if !merged.customAttribute("low_attr").Value.Set {
 		t.Error("expected low_attr to be present in merged policy")
+	}
+}
+
+func TestOpenIDClientMetadataPolicy_MergeAndApply_ObjectValuesInCustomAttribute(t *testing.T) {
+	// Given.
+	var high, low openIDClientMetadataPolicy
+	if err := json.Unmarshal([]byte(`{"x_custom":{"add":[{"a":1}],"subset_of":[{"a":1},"b","c"]}}`), &high); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"x_custom":{"add":["b"]}}`), &low); err != nil {
+		t.Fatal(err)
+	}
+
+	// When.
+	merged, err := high.Merge(low)
+	if err != nil {
+		t.Fatalf("Merge() error = %v", err)
+	}
+	got, err := merged.customAttribute("x_custom").Apply([]any{"c"})
+
+	// Then.
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	want := []any{"c", map[string]any{"a": 1.0}, "b"}
+	if diff := cmp.Diff(got, want); diff != "" {
+		t.Error(diff)
 	}
 }
 
