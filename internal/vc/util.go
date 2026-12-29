@@ -23,6 +23,7 @@ import (
 
 const (
 	jwtTypeProofJWT = "openid4vci-proof+jwt"
+	contentTypeJWT  = "application/jwt"
 )
 
 type metadata struct {
@@ -35,6 +36,11 @@ type metadata struct {
 		ZipAlgs            []goidc.CompressionAlgorithm       `json:"zip_values_supported,omitempty"`
 		EncryptionRequired bool                               `json:"encryption_required"`
 	} `json:"credential_response_encryption,omitempty"`
+	CredentialRequestEncryption *struct {
+		JWKS               goidc.JSONWebKeySet                `json:"jwks"`
+		EncValuesSupported []goidc.ContentEncryptionAlgorithm `json:"enc_values_supported"`
+		EncryptionRequired bool                               `json:"encryption_required"`
+	} `json:"credential_request_encryption,omitempty"`
 	BatchCredentialIssuance *struct {
 		BatchSize int `json:"batch_size"`
 	} `json:"batch_credential_issuance,omitempty"`
@@ -52,8 +58,8 @@ type metadata struct {
 	} `json:"credential_configurations_supported"`
 }
 
-func newMetadata(ctx oidc.Context) metadata {
-	return metadata{
+func newMetadata(ctx oidc.Context) (metadata, error) {
+	m := metadata{
 		Issuer:             ctx.VCISelfHost,
 		CredentialEndpoint: ctx.VCISelfHost + ctx.VCISelfCredentialEndpoint,
 		AuthorizationServers: func() []string {
@@ -68,7 +74,7 @@ func newMetadata(ctx oidc.Context) metadata {
 			ZipAlgs            []goidc.CompressionAlgorithm       `json:"zip_values_supported,omitempty"`
 			EncryptionRequired bool                               `json:"encryption_required"`
 		} {
-			if !ctx.VCISelfResponseEncEnabled {
+			if !ctx.VCISelfEncEnabled {
 				return nil
 			}
 			return &struct {
@@ -77,9 +83,9 @@ func newMetadata(ctx oidc.Context) metadata {
 				ZipAlgs            []goidc.CompressionAlgorithm       `json:"zip_values_supported,omitempty"`
 				EncryptionRequired bool                               `json:"encryption_required"`
 			}{
-				AlgValuesSupported: ctx.VCISelfResponseEncKeyAlgs,
-				EncValuesSupported: ctx.VCISelfResponseEncContentAlgs,
-				EncryptionRequired: ctx.VCISelfResponseEncRequired,
+				AlgValuesSupported: ctx.VCISelfEncKeyAlgs,
+				EncValuesSupported: ctx.VCISelfEncContentAlgs,
+				EncryptionRequired: ctx.VCISelfEncRequired,
 			}
 		}(),
 		BatchCredentialIssuance: func() *struct {
@@ -158,6 +164,25 @@ func newMetadata(ctx oidc.Context) metadata {
 			return configs
 		}(),
 	}
+
+	if ctx.VCISelfEncEnabled {
+		jwks, err := ctx.VCISelfEncJWKS()
+		if err != nil {
+			return metadata{}, fmt.Errorf("could not load the vci self encryption jwks: %w", err)
+		}
+
+		m.CredentialRequestEncryption = &struct {
+			JWKS               goidc.JSONWebKeySet                `json:"jwks"`
+			EncValuesSupported []goidc.ContentEncryptionAlgorithm `json:"enc_values_supported"`
+			EncryptionRequired bool                               `json:"encryption_required"`
+		}{
+			JWKS:               jwks.Public(),
+			EncValuesSupported: ctx.VCISelfEncContentAlgs,
+			EncryptionRequired: ctx.VCISelfEncRequired,
+		}
+	}
+
+	return m, nil
 }
 
 // credentialResponseEncryption represents the credential_response_encryption
@@ -189,6 +214,8 @@ type request struct {
 		Attestation []string `json:"attestation,omitempty"`
 	} `json:"proofs,omitzero"`
 	CredentialResponseEncryption *credentialResponseEncryption `json:"credential_response_encryption,omitempty"`
+	// JWE is the request as received when it's sent encrypted.
+	JWE string `json:"-"`
 }
 
 type response struct {
@@ -206,6 +233,31 @@ type responseCredential struct {
 
 func issue(ctx oidc.Context, req request) (response, error) {
 	resp, err := func() (response, error) {
+		if req.JWE != "" {
+			if !ctx.VCISelfEncEnabled {
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidCredentialRequest, "encrypted requests are not supported")
+			}
+
+			payload, err := decryptRequest(ctx, req.JWE)
+			if err != nil {
+				return response{}, err
+			}
+
+			if err := json.Unmarshal(payload, &req); err != nil {
+				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidCredentialRequest, "invalid request", err)
+			}
+		} else if ctx.VCISelfEncEnabled {
+			if ctx.VCISelfEncRequired {
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidEncryptionParameters, "the request must be encrypted")
+			}
+
+			// The request must be encrypted so an attacker can't substitute the
+			// key the response is encrypted with.
+			if req.CredentialResponseEncryption != nil {
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidEncryptionParameters, "credential_response_encryption requires the request to be encrypted")
+			}
+		}
+
 		accessToken, _, ok := ctx.AuthorizationToken()
 		if !ok {
 			return response{}, goidc.WrapError(goidc.ErrorCodeInvalidToken, "invalid token", errors.New("authorization bearer token is required"))
@@ -221,40 +273,40 @@ func issue(ctx oidc.Context, req request) (response, error) {
 		}
 
 		if req.CredentialConfigurationID == "" && req.CredentialIdentifier == "" {
-			return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "either credential_configuration_id or credential_identifier must be provided")
+			return response{}, goidc.NewError(goidc.ErrorCodeInvalidCredentialRequest, "either credential_configuration_id or credential_identifier must be provided")
 		}
 
 		if req.CredentialIdentifier != "" {
 			if req.CredentialConfigurationID != "" {
-				return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "credential_identifier and credential_configuration_id must not be used together")
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidCredentialRequest, "credential_identifier and credential_configuration_id must not be used together")
 			}
 
 			if !slices.ContainsFunc(tokenInfo.AuthDetails, func(detail goidc.AuthDetail) bool {
 				return detail.Type() == goidc.AuthDetailTypeOpenIDCredential
 			}) {
-				return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "credential_identifier requires an authorization_details of type openid_credential to have been granted to the access token")
+				return response{}, goidc.NewError(goidc.ErrorCodeUnknownCredentialIdentifier, "credential_identifier requires an authorization_details of type openid_credential to have been granted to the access token")
 			}
 
 			if !slices.ContainsFunc(tokenInfo.AuthDetails, func(detail goidc.AuthDetail) bool {
 				ids := detail.CredentialIdentifiers()
 				return detail.Type() == goidc.AuthDetailTypeOpenIDCredential && slices.Contains(ids, string(req.CredentialIdentifier))
 			}) {
-				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_identifier was not granted to this access token", fmt.Errorf("credential_identifier %q was not granted to this access token", req.CredentialIdentifier))
+				return response{}, goidc.WrapError(goidc.ErrorCodeUnknownCredentialIdentifier, "credential_identifier was not granted to this access token", fmt.Errorf("credential_identifier %q was not granted to this access token", req.CredentialIdentifier))
 			}
 		}
 
 		if req.CredentialConfigurationID != "" {
 			if req.CredentialIdentifier != "" {
-				return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "credential_identifier and credential_configuration_id must not be used together")
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidCredentialRequest, "credential_identifier and credential_configuration_id must not be used together")
 			}
 
 			config, ok := ctx.VCISelfConfigurations[req.CredentialConfigurationID]
 			if !ok {
-				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_configuration_id is not a known credential configuration", fmt.Errorf("credential_configuration_id %q is not a known credential configuration", req.CredentialConfigurationID))
+				return response{}, goidc.WrapError(goidc.ErrorCodeUnknownCredentialConfiguration, "credential_configuration_id is not a known credential configuration", fmt.Errorf("credential_configuration_id %q is not a known credential configuration", req.CredentialConfigurationID))
 			}
 
 			if !slices.Contains(strings.Fields(tokenInfo.Scopes), config.Scope.ID) {
-				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "the scope required by credential_configuration_id was not granted to this access token", fmt.Errorf("the scope required by credential_configuration_id %q was not granted to this access token", req.CredentialConfigurationID))
+				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidToken, "the scope required by credential_configuration_id was not granted to this access token", fmt.Errorf("the scope required by credential_configuration_id %q was not granted to this access token", req.CredentialConfigurationID))
 			}
 		}
 
@@ -285,7 +337,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 		var proofKeys []goidc.JSONWebKey
 		if proofConfig, ok := credConfig.ProofTypes[goidc.VCProofTypeJWT]; ok {
 			if len(req.Proofs.JWT) == 0 {
-				return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "proofs.jwt is required for this credential configuration")
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "proofs.jwt is required for this credential configuration")
 			}
 
 			if len(req.Proofs.JWT) > ctx.VCISelfBatchSize {
@@ -293,73 +345,73 @@ func issue(ctx oidc.Context, req request) (response, error) {
 			}
 
 			if len(req.Proofs.DIVP) != 0 {
-				return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "proofs.di_vp must not be provided together with proofs.jwt")
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "proofs.di_vp must not be provided together with proofs.jwt")
 			}
 
 			if len(req.Proofs.Attestation) != 0 {
-				return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "proofs.attestation must not be provided together with proofs.jwt")
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "proofs.attestation must not be provided together with proofs.jwt")
 			}
 
 			for _, proof := range req.Proofs.JWT {
 				parsedProof, err := jwt.ParseSigned(proof, proofConfig.SigAlgs)
 				if err != nil {
-					return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "could not parse the proof jwt", err)
+					return response{}, goidc.WrapError(goidc.ErrorCodeInvalidProof, "could not parse the proof jwt", err)
 				}
 
 				if len(parsedProof.Headers) != 1 {
-					return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt must have exactly one header")
+					return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "the proof jwt must have exactly one header")
 				}
 
 				proofHeader := parsedProof.Headers[0]
 				if proofHeader.ExtraHeaders["typ"] != jwtTypeProofJWT {
-					return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt \"typ\" header must be \""+jwtTypeProofJWT+"\"")
+					return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "the proof jwt \"typ\" header must be \""+jwtTypeProofJWT+"\"")
 				}
 
 				var proofKey crypto.PublicKey
 				switch proofCertChain, proofCertChainErr := proofHeader.Certificates(x509.VerifyOptions{Roots: proofConfig.TrustedRoots}); {
 				case proofHeader.JSONWebKey != nil:
 					if proofHeader.KeyID != "" || !errors.Is(proofCertChainErr, jose.ErrMissingX5cHeader) {
-						return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt's jwk header must not be combined with a kid header or an x5c certificate chain")
+						return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "the proof jwt's jwk header must not be combined with a kid header or an x5c certificate chain")
 					}
 
 					if !proofHeader.JSONWebKey.IsPublic() {
-						return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt's jwk header must contain a public key")
+						return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "the proof jwt's jwk header must contain a public key")
 					}
 
 					proofKey = proofHeader.JSONWebKey.Key
 				case proofCertChainErr == nil:
 					if proofConfig.TrustedRoots == nil {
-						return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "this credential configuration does not accept proof jwts signed with an x5c certificate chain")
+						return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "this credential configuration does not accept proof jwts signed with an x5c certificate chain")
 					}
 
 					if proofHeader.JSONWebKey != nil || proofHeader.KeyID != "" {
-						return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt's x5c certificate chain must not be combined with a jwk or a kid header")
+						return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "the proof jwt's x5c certificate chain must not be combined with a jwk or a kid header")
 					}
 
 					if len(proofCertChain) == 0 || len(proofCertChain[0]) == 0 {
-						return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt's x5c certificate chain is empty")
+						return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "the proof jwt's x5c certificate chain is empty")
 					}
 
 					proofKey = proofCertChain[0][0].PublicKey
 				// TODO: case proofHeader.KeyID != "":
 				default:
-					return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt must carry either a jwk header or a valid x5c certificate chain")
+					return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "the proof jwt must carry either a jwk header or a valid x5c certificate chain")
 				}
 
 				var proofClaims jwt.Claims
 				if err := parsedProof.Claims(proofKey, &proofClaims); err != nil {
-					return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "could not verify the proof jwt signature", err)
+					return response{}, goidc.WrapError(goidc.ErrorCodeInvalidProof, "could not verify the proof jwt signature", err)
 				}
 
 				if proofClaims.IssuedAt == nil {
-					return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "the proof jwt must include an \"iat\" claim")
+					return response{}, goidc.NewError(goidc.ErrorCodeInvalidProof, "the proof jwt must include an \"iat\" claim")
 				}
 
 				if err := proofClaims.ValidateWithLeeway(jwt.Expected{
 					Issuer:      tokenInfo.ClientID,
 					AnyAudience: []string{ctx.VCISelfHost},
 				}, time.Duration(ctx.JWTLeewayTimeSecs)*time.Second); err != nil {
-					return response{}, goidc.WrapError(goidc.ErrorCodeInvalidRequest, "the proof jwt claims are invalid", err)
+					return response{}, goidc.WrapError(goidc.ErrorCodeInvalidProof, "the proof jwt claims are invalid", err)
 				}
 
 				proofKeys = append(proofKeys, goidc.JSONWebKey{Key: proofKey})
@@ -456,7 +508,7 @@ func issue(ctx oidc.Context, req request) (response, error) {
 		return response{}, err
 	}
 
-	if ctx.VCISelfResponseEncEnabled && req.CredentialResponseEncryption != nil {
+	if ctx.VCISelfEncEnabled && req.CredentialResponseEncryption != nil {
 		return encryptResponse(ctx, resp, *req.CredentialResponseEncryption)
 	}
 	return resp, nil
@@ -467,13 +519,38 @@ func issue(ctx oidc.Context, req request) (response, error) {
 type deferredRequest struct {
 	TransactionID                string                        `json:"transaction_id"`
 	CredentialResponseEncryption *credentialResponseEncryption `json:"credential_response_encryption,omitempty"`
+	// JWE is the request as received when it's sent encrypted.
+	JWE string `json:"-"`
 }
 
 // deferredCredential evaluates a poll to the deferred credential endpoint.
 func deferredCredential(ctx oidc.Context, req deferredRequest) (response, error) {
 	resp, err := func() (response, error) {
+		if req.JWE != "" {
+			if !ctx.VCISelfEncEnabled {
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidCredentialRequest, "encrypted requests are not supported")
+			}
+
+			payload, err := decryptRequest(ctx, req.JWE)
+			if err != nil {
+				return response{}, err
+			}
+
+			if err := json.Unmarshal(payload, &req); err != nil {
+				return response{}, goidc.WrapError(goidc.ErrorCodeInvalidCredentialRequest, "invalid request", err)
+			}
+		} else if ctx.VCISelfEncEnabled {
+			if ctx.VCISelfEncRequired {
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidEncryptionParameters, "the request must be encrypted")
+			}
+
+			if req.CredentialResponseEncryption != nil {
+				return response{}, goidc.NewError(goidc.ErrorCodeInvalidEncryptionParameters, "credential_response_encryption requires the request to be encrypted")
+			}
+		}
+
 		if req.TransactionID == "" {
-			return response{}, goidc.NewError(goidc.ErrorCodeInvalidRequest, "invalid request")
+			return response{}, goidc.NewError(goidc.ErrorCodeInvalidCredentialRequest, "invalid request")
 		}
 
 		if err := validateResponseEncryption(ctx, req.CredentialResponseEncryption); err != nil {
@@ -598,7 +675,7 @@ func deferredCredential(ctx oidc.Context, req deferredRequest) (response, error)
 		return response{}, err
 	}
 
-	if ctx.VCISelfResponseEncEnabled && req.CredentialResponseEncryption != nil {
+	if ctx.VCISelfEncEnabled && req.CredentialResponseEncryption != nil {
 		return encryptResponse(ctx, resp, *req.CredentialResponseEncryption)
 	}
 	return resp, nil
@@ -626,7 +703,7 @@ func notify(ctx oidc.Context, req notificationRequest) error {
 	}
 
 	if req.NotificationID == "" {
-		return goidc.NewError(goidc.ErrorCodeInvalidRequest, "notification_id is required")
+		return goidc.NewError(goidc.ErrorCodeInvalidNotificationRequest, "notification_id is required")
 	}
 
 	if !slices.Contains([]goidc.VCNotificationEventType{
@@ -634,25 +711,25 @@ func notify(ctx oidc.Context, req notificationRequest) error {
 		goidc.VCNotificationEventCredentialFailure,
 		goidc.VCNotificationEventCredentialDeleted,
 	}, req.Event) {
-		return goidc.NewError(goidc.ErrorCodeInvalidRequest, "event is invalid")
+		return goidc.NewError(goidc.ErrorCodeInvalidNotificationRequest, "event is invalid")
 	}
 
 	for _, r := range req.EventDescription {
 		if r < 0x20 || r > 0x7e || r == 0x22 || r == 0x5c {
-			return goidc.NewError(goidc.ErrorCodeInvalidRequest, "event_description contains invalid characters")
+			return goidc.NewError(goidc.ErrorCodeInvalidNotificationRequest, "event_description contains invalid characters")
 		}
 	}
 
 	notification, err := ctx.VCNotification(req.NotificationID)
 	if err != nil {
 		if errors.Is(err, goidc.ErrNotFound) {
-			return goidc.NewError(goidc.ErrorCodeInvalidRequest, "invalid notification_id")
+			return goidc.NewError(goidc.ErrorCodeInvalidNotificationID, "invalid notification_id")
 		}
 		return fmt.Errorf("could not load the credential notification: %w", err)
 	}
 
 	if notification.GrantID != grant.ID {
-		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid notification_id",
+		return goidc.WrapError(goidc.ErrorCodeInvalidNotificationID, "invalid notification_id",
 			errors.New("the notification_id does not belong to the access token grant"))
 	}
 
@@ -665,12 +742,12 @@ func notify(ctx oidc.Context, req notificationRequest) error {
 // validateResponseEncryption checks enc against the provider's credential
 // response encryption settings, as defined in [OIDC4VCI §8.2].
 func validateResponseEncryption(ctx oidc.Context, enc *credentialResponseEncryption) error {
-	if !ctx.VCISelfResponseEncEnabled {
+	if !ctx.VCISelfEncEnabled {
 		return nil
 	}
 
-	if ctx.VCISelfResponseEncRequired && enc == nil {
-		return goidc.NewError(goidc.ErrorCodeInvalidRequest, "credential_response_encryption is required by this credential issuer")
+	if ctx.VCISelfEncRequired && enc == nil {
+		return goidc.NewError(goidc.ErrorCodeInvalidEncryptionParameters, "credential_response_encryption is required by this credential issuer")
 	}
 
 	if enc == nil {
@@ -678,22 +755,56 @@ func validateResponseEncryption(ctx oidc.Context, enc *credentialResponseEncrypt
 	}
 
 	if !enc.JWK.IsPublic() {
-		return goidc.NewError(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.jwk must be a public key")
+		return goidc.NewError(goidc.ErrorCodeInvalidEncryptionParameters, "credential_response_encryption.jwk must be a public key")
 	}
 
-	if enc.JWK.Algorithm == "" || !slices.Contains(ctx.VCISelfResponseEncKeyAlgs, goidc.KeyEncryptionAlgorithm(enc.JWK.Algorithm)) {
-		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.jwk algorithm is not supported", fmt.Errorf("credential_response_encryption.jwk algorithm %q is not supported", enc.JWK.Algorithm))
+	if enc.JWK.Algorithm == "" || !slices.Contains(ctx.VCISelfEncKeyAlgs, goidc.KeyEncryptionAlgorithm(enc.JWK.Algorithm)) {
+		return goidc.WrapError(goidc.ErrorCodeInvalidEncryptionParameters, "credential_response_encryption.jwk algorithm is not supported", fmt.Errorf("credential_response_encryption.jwk algorithm %q is not supported", enc.JWK.Algorithm))
 	}
 
-	if !slices.Contains(ctx.VCISelfResponseEncContentAlgs, enc.ContentEncAlg) {
-		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.enc is not supported", fmt.Errorf("credential_response_encryption.enc %q is not supported", enc.ContentEncAlg))
+	if !slices.Contains(ctx.VCISelfEncContentAlgs, enc.ContentEncAlg) {
+		return goidc.WrapError(goidc.ErrorCodeInvalidEncryptionParameters, "credential_response_encryption.enc is not supported", fmt.Errorf("credential_response_encryption.enc %q is not supported", enc.ContentEncAlg))
 	}
 
 	if ctx.VCISelfResponseEncCompressionEnabled && enc.ZipAlg != "" && !slices.Contains(ctx.VCISelfResponseEncCompressionAlgs, enc.ZipAlg) {
-		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "credential_response_encryption.zip is not supported", fmt.Errorf("credential_response_encryption.zip %q is not supported", enc.ZipAlg))
+		return goidc.WrapError(goidc.ErrorCodeInvalidEncryptionParameters, "credential_response_encryption.zip is not supported", fmt.Errorf("credential_response_encryption.zip %q is not supported", enc.ZipAlg))
 	}
 
 	return nil
+}
+
+// decryptRequest decrypts a request encrypted with one of the credential
+// issuer's encryption keys, as defined in [OIDC4VCI §10].
+func decryptRequest(ctx oidc.Context, jwe string) ([]byte, error) {
+	parsedJWE, err := jose.ParseEncryptedCompact(jwe, ctx.VCISelfEncKeyAlgs, ctx.VCISelfEncContentAlgs)
+	if err != nil {
+		return nil, goidc.WrapError(goidc.ErrorCodeInvalidEncryptionParameters, "invalid request encryption", err)
+	}
+
+	if parsedJWE.Header.KeyID == "" {
+		return nil, goidc.NewError(goidc.ErrorCodeInvalidEncryptionParameters, "invalid request encryption")
+	}
+
+	jwks, err := ctx.VCISelfEncJWKS()
+	if err != nil {
+		return nil, fmt.Errorf("could not load the vci self encryption jwks: %w", err)
+	}
+
+	jwk, err := jwks.Key(parsedJWE.Header.KeyID)
+	if err != nil {
+		return nil, goidc.WrapError(goidc.ErrorCodeInvalidEncryptionParameters, "invalid request encryption", err)
+	}
+
+	if jwk.Algorithm != parsedJWE.Header.Algorithm {
+		return nil, goidc.WrapError(goidc.ErrorCodeInvalidEncryptionParameters, "invalid request encryption",
+			fmt.Errorf("the jwe alg %q doesn't match the alg %q of the key %q", parsedJWE.Header.Algorithm, jwk.Algorithm, jwk.KeyID))
+	}
+
+	payload, err := parsedJWE.Decrypt(jwk.Key)
+	if err != nil {
+		return nil, goidc.WrapError(goidc.ErrorCodeInvalidEncryptionParameters, "invalid request encryption", err)
+	}
+	return payload, nil
 }
 
 // encryptResponse encrypts resp when enc is set.

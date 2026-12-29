@@ -65,6 +65,7 @@ func TestHandleNotification(t *testing.T) {
 		name              string
 		body              map[string]string
 		wantStatus        int
+		wantCode          goidc.ErrorCode
 		wantNotification  *goidc.VCNotification
 		notification      *goidc.VCNotification
 		wantEvent         goidc.VCNotificationEvent
@@ -107,6 +108,16 @@ func TestHandleNotification(t *testing.T) {
 				"event_description": "not ascii: café",
 			},
 			wantStatus: http.StatusBadRequest,
+			wantCode:   goidc.ErrorCodeInvalidNotificationRequest,
+		},
+		{
+			name: "invalid event",
+			body: map[string]string{
+				"notification_id": "notification_id",
+				"event":           "invalid_event",
+			},
+			wantStatus: http.StatusBadRequest,
+			wantCode:   goidc.ErrorCodeInvalidNotificationRequest,
 		},
 		{
 			name: "unknown notification id",
@@ -115,6 +126,7 @@ func TestHandleNotification(t *testing.T) {
 				"event":           string(goidc.VCNotificationEventCredentialAccepted),
 			},
 			wantStatus: http.StatusBadRequest,
+			wantCode:   goidc.ErrorCodeInvalidNotificationID,
 		},
 		{
 			name: "grant mismatch",
@@ -130,6 +142,7 @@ func TestHandleNotification(t *testing.T) {
 				CreatedAt:                 1,
 			},
 			wantStatus: http.StatusBadRequest,
+			wantCode:   goidc.ErrorCodeInvalidNotificationID,
 		},
 	}
 
@@ -172,6 +185,15 @@ func TestHandleNotification(t *testing.T) {
 			if recorder.Code != test.wantStatus {
 				t.Fatalf("status = %d, want %d; body = %s", recorder.Code, test.wantStatus, recorder.Body.String())
 			}
+			if test.wantCode != "" {
+				var errResp goidc.Error
+				if err := json.Unmarshal(recorder.Body.Bytes(), &errResp); err != nil {
+					t.Fatal(err)
+				}
+				if errResp.Code != test.wantCode {
+					t.Fatalf("error = %q, want %q", errResp.Code, test.wantCode)
+				}
+			}
 			if handlerCalled != test.wantHandlerCalled {
 				t.Fatalf("handler called = %t, want %t", handlerCalled, test.wantHandlerCalled)
 			}
@@ -201,11 +223,20 @@ func TestHandleNotification(t *testing.T) {
 }
 
 func TestHandleDeferredCredential(t *testing.T) {
+	issuerEncJWK := oidctest.PrivateRSAOAEPJWK(t, "issuer_key")
+
 	tests := []struct {
 		name       string
 		result     goidc.VCDeferralResult
+		encrypted  bool
 		wantStatus int
 	}{
+		{
+			name:       "resolved with encrypted request",
+			result:     goidc.VCDeferralResult{Pending: false},
+			encrypted:  true,
+			wantStatus: http.StatusOK,
+		},
 		{
 			name:       "pending",
 			result:     goidc.VCDeferralResult{Pending: true},
@@ -234,19 +265,32 @@ func TestHandleDeferredCredential(t *testing.T) {
 				t.Fatalf("VCSaveDeferral() error = %v", err)
 			}
 
-			mux := http.NewServeMux()
-			RegisterHandlers(mux, ctx.Configuration)
-
 			body, err := json.Marshal(map[string]string{"transaction_id": "txn_id"})
 			if err != nil {
 				t.Fatal(err)
 			}
+			contentType := "application/json"
+			if test.encrypted {
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = func(context.Context) (goidc.JSONWebKeySet, error) {
+					return goidc.JSONWebKeySet{Keys: []goidc.JSONWebKey{issuerEncJWK}}, nil
+				}
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				body = []byte(encryptRequest(t, deferredRequest{TransactionID: "txn_id"}, issuerEncJWK, goidc.ContentEncAlgA128GCM))
+				contentType = "application/jwt"
+			}
+
+			mux := http.NewServeMux()
+			RegisterHandlers(mux, ctx.Configuration)
+
 			req := httptest.NewRequest(
 				http.MethodPost,
 				ctx.EndpointPrefix+ctx.VCISelfDeferredCredentialEndpoint,
 				bytes.NewReader(body),
 			)
 			req.Header.Set("Authorization", "Bearer access_token")
+			req.Header.Set("Content-Type", contentType)
 
 			recorder := httptest.NewRecorder()
 			mux.ServeHTTP(recorder, req)

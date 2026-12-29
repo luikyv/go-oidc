@@ -55,6 +55,25 @@ const (
 			]
 		}
 	`
+	// CredentialIssuerEncJWKS holds the keys wallets encrypt credential requests
+	// with.
+	//nolint:gosec
+	CredentialIssuerEncJWKS string = `
+		{
+			"keys": [
+				{
+					"kty": "EC",
+					"crv": "P-256",
+					"kid": "credential_issuer_enc",
+					"use": "enc",
+					"alg": "ECDH-ES",
+					"x": "hJPdDBIGF2F2vGgXzyJAysVO0Wo70U7nKF0-yHEhcDs",
+					"y": "UfeNC0wE2dmz5eMwRW1dpyUpTyiyonnl9ty3WCPBqFY",
+					"d": "XjjyRlghqascELXYL8Lo16UmoDw0TH7GJQRA_l1Ke88"
+				}
+			]
+		}
+	`
 	CredentialTypePath string       = "/credential-types/identity-credential" //nolint:gosec
 	CredentialType     goidc.VCType = goidc.VCType(authutil.Issuer + CredentialTypePath)
 
@@ -91,6 +110,9 @@ func main() {
 	var credIssuerJWKS goidc.JSONWebKeySet
 	_ = json.Unmarshal([]byte(CredentialIssuerJWKS), &credIssuerJWKS)
 	credIssuerJWK := credIssuerJWKS.Keys[0]
+
+	var credIssuerEncJWKS goidc.JSONWebKeySet
+	_ = json.Unmarshal([]byte(CredentialIssuerEncJWKS), &credIssuerEncJWKS)
 
 	var attesterJWKS goidc.JSONWebKeySet
 	_ = json.Unmarshal([]byte(AttestationIssuerJWKS), &attesterJWKS)
@@ -207,6 +229,13 @@ func main() {
 					}),
 				),
 				provider.WithVCISelfPreAuthCodeGrant(nil),
+				provider.WithVCISelfEncryption(
+					func(ctx context.Context) (goidc.JSONWebKeySet, error) {
+						return credIssuerEncJWKS, nil
+					},
+					[]goidc.KeyEncryptionAlgorithm{jose.ECDH_ES},
+					[]goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA256GCM},
+				),
 			),
 		),
 		provider.WithRAR([]goidc.AuthDetailType{goidc.AuthDetailTypeOpenIDCredential}),

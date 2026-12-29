@@ -34,6 +34,7 @@ jobs:
           fapi1-op-private-key-par-jarm,
           fapiciba,
           federation,
+          vc,
         ]
 
     steps:
@@ -92,7 +93,8 @@ jobs:
           run: |
             echo "Run the server on background"
 
-            sudo go run examples/${{ env.PROFILE_FOLDER }}/main.go &
+            # Run from the example folder, since some examples are their own module.
+            (cd examples/${{ env.PROFILE_FOLDER }} && sudo go run .) &
 
             echo "Waiting for the auth server to be ready"
             timeout 60 bash -c '

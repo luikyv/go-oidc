@@ -167,3 +167,11 @@ cs-federation-tests:
 		--export-dir ./examples/federation \
 		--verbose
 
+cs-vc-tests:
+	@conformance-suite/venv/bin/python3 conformance-suite/scripts/run-test-plan.py \
+		oid4vci-1_0-issuer-test-plan[client_auth_type=client_attestation][sender_constrain=dpop][credential_format=sd_jwt_vc][vci_authorization_code_flow_variant=wallet_initiated][authorization_request_type=rar][openid=plain_oauth][fapi_request_method=signed_non_repudiation][vci_grant_type=authorization_code][vci_credential_encryption=plain][fapi_profile=vci][fapi_response_mode=plain_response] ./examples/vc/config.json \
+		--expected-failures-file ./examples/vc/failures.json \
+		--expected-skips-file ./examples/vc/skips.json \
+		--export-dir ./examples/vc \
+		--verbose
+

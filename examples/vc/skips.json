@@ -1,0 +1,26 @@
+[
+    {
+        "test-name": "oid4vci-1_0-issuer-metadata-test-signed",
+        "variant": "*",
+        "configuration-filename": "*",
+        "comment": "the credential issuer metadata isn't signed"
+    },
+    {
+        "test-name": "oid4vci-1_0-issuer-batch-issuance",
+        "variant": "*",
+        "configuration-filename": "*",
+        "comment": "the issuer doesn't advertise batch credential issuance"
+    },
+    {
+        "test-name": "oid4vci-1_0-issuer-fail-invalid-key-attestation-signature",
+        "variant": "*",
+        "configuration-filename": "*",
+        "comment": "the credential configuration doesn't require key attestation"
+    },
+    {
+        "test-name": "oid4vci-1_0-issuer-fail-unsupported-encryption-algorithm",
+        "variant": "*",
+        "configuration-filename": "*",
+        "comment": "the plan runs with vci_credential_encryption=plain"
+    }
+]

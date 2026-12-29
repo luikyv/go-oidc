@@ -30,13 +30,6 @@ const (
 	headerAttestionPoP = "OAuth-Client-Attestation-PoP"
 )
 
-var allAsymmetricAlgs = []goidc.SignatureAlgorithm{
-	goidc.SigAlgRS256, goidc.SigAlgRS384, goidc.SigAlgRS512,
-	goidc.SigAlgES256, goidc.SigAlgES384, goidc.SigAlgES512,
-	goidc.SigAlgPS256, goidc.SigAlgPS384, goidc.SigAlgPS512,
-	goidc.SigAlgMLDSA44, goidc.SigAlgMLDSA65, goidc.SigAlgMLDSA87,
-}
-
 type AuthnContext string
 
 const (
@@ -90,7 +83,7 @@ func ExtractID(ctx oidc.Context) (string, error) {
 	}
 
 	if attestation, ok := ctx.Header(headerAttestion); ok {
-		parsed, err := jwt.ParseSigned(attestation, allAsymmetricAlgs)
+		parsed, err := jwt.ParseSigned(attestation, ctx.AuthnMethodAttestationJWTSigAlgs)
 		if err != nil {
 			return "", goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
 				fmt.Errorf("could not parse attestation: %w", err))
@@ -254,7 +247,7 @@ func authenticatePrivateKeyJWT(ctx oidc.Context, c *goidc.Client, authnCtx Authn
 			errors.New("the client assertion key must be public"))
 	}
 
-	claims := jwt.Claims{}
+	var claims assertionClaims
 	if err := parsedAssertion.Claims(jwk.Key, &claims); err != nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
 	}
@@ -290,7 +283,7 @@ func authenticateSecretJWT(ctx oidc.Context, c *goidc.Client, authnCtx AuthnCont
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
 	}
 
-	claims := jwt.Claims{}
+	var claims assertionClaims
 	if err := parsedAssertion.Claims([]byte(c.Secret), &claims); err != nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
 	}
@@ -336,7 +329,19 @@ func assertion(ctx oidc.Context) (string, error) {
 	return assertion, nil
 }
 
-func areClaimsValid(ctx oidc.Context, claims jwt.Claims, client *goidc.Client, _ AuthnContext) error {
+type assertionClaims struct {
+	jwt.Claims
+	// Audience shadows jwt.Claims.Audience to keep the claim as sent, since
+	// jwt.Audience doesn't tell a string from an array.
+	Audience json.RawMessage `json:"aud"`
+}
+
+func areClaimsValid(ctx oidc.Context, claims assertionClaims, client *goidc.Client, _ AuthnContext) error {
+	if err := json.Unmarshal(claims.Audience, &claims.Claims.Audience); err != nil {
+		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
+			fmt.Errorf("the aud claim is invalid: %w", err))
+	}
+
 	if claims.Expiry == nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
 			errors.New("the exp claim is required in the client assertion"))
@@ -347,9 +352,11 @@ func areClaimsValid(ctx oidc.Context, claims jwt.Claims, client *goidc.Client, _
 			errors.New("the jti claim is required in the client assertion"))
 	}
 
-	if ctx.Profile == goidc.ProfileFAPI2 && len(claims.Audience) != 1 {
+	// [FAPI 2.0 §5.3.2.1] The issuer identifier must be sent as a string, not
+	// as an item in an array.
+	if ctx.Profile == goidc.ProfileFAPI2 && claims.Audience[0] != '"' {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			errors.New("the audience claim is invalid"))
+			errors.New("the aud claim must be a string"))
 	}
 
 	if err := ctx.ConsumeJTI(claims.ID); err != nil && !errors.Is(err, goidc.ErrNotFound) {
@@ -464,8 +471,7 @@ func authenticateAttestationJWT(ctx oidc.Context, c *goidc.Client, authnCtx Auth
 	var issuerClaims struct {
 		Issuer string `json:"iss"`
 	}
-	// Parse with all asymmetric algorithms to extract the issuer claim.
-	parsedAttestation, err := jwt.ParseSigned(attestationJWS, allAsymmetricAlgs)
+	parsedAttestation, err := jwt.ParseSigned(attestationJWS, ctx.AuthnMethodAttestationJWTSigAlgs)
 	if err != nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
 			fmt.Errorf("could not parse attestation: %w", err))
@@ -522,23 +528,6 @@ func authenticateAttestationJWT(ctx oidc.Context, c *goidc.Client, authnCtx Auth
 			return fmt.Errorf("could not fetch attestation issuer JWKS: %w", err)
 		}
 		issuerJWKS = jwks
-	}
-
-	// Re-parse with the issuer's allowed algorithms if configured.
-	var sigAlgs []goidc.SignatureAlgorithm
-	if len(issuer.SigAlgs) > 0 {
-		sigAlgs = issuer.SigAlgs
-	} else {
-		for _, jwk := range issuerJWKS.Keys {
-			if slices.Contains(allAsymmetricAlgs, goidc.SignatureAlgorithm(jwk.Algorithm)) {
-				sigAlgs = append(sigAlgs, goidc.SignatureAlgorithm(jwk.Algorithm))
-			}
-		}
-	}
-	parsedAttestation, err = jwt.ParseSigned(attestationJWS, sigAlgs)
-	if err != nil {
-		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			fmt.Errorf("could not parse attestation: %w", err))
 	}
 
 	if len(parsedAttestation.Headers) != 1 {
@@ -664,7 +653,7 @@ func authenticateAttestationJWT(ctx oidc.Context, c *goidc.Client, authnCtx Auth
 	}
 	attestationPopJWS := popValues[0]
 
-	parsedPoP, err := jwt.ParseSigned(attestationPopJWS, allAsymmetricAlgs)
+	parsedPoP, err := jwt.ParseSigned(attestationPopJWS, ctx.AuthnMethodAttestationJWTPoPSigAlgs)
 	if err != nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
 			fmt.Errorf("could not parse attestation PoP: %w", err))

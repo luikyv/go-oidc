@@ -619,6 +619,10 @@ func (ctx Context) VCISelfJWTIssuerJWKS() (goidc.JSONWebKeySet, error) {
 	return ctx.VCISelfJWTIssuerJWKSFunc(ctx)
 }
 
+func (ctx Context) VCISelfEncJWKS() (goidc.JSONWebKeySet, error) {
+	return ctx.VCISelfEncJWKSFunc(ctx)
+}
+
 func (ctx Context) VCIExternalPreAuthCodeHandle(preAuthCode string, opts goidc.VCPreAuthCodeOptions) (goidc.VCPreAuthCodeResult, error) {
 	return ctx.VCIExternalPreAuthCodeHandleFunc(ctx, preAuthCode, opts)
 }

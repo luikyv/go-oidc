@@ -38,6 +38,11 @@ func NewConfiguration(ctx oidc.Context) goidc.Configuration {
 		CIMDEnabled:                ctx.CIMDEnabled,
 	}
 
+	if slices.Contains(ctx.AuthnMethods, goidc.AuthnMethodAttestationJWT) {
+		config.ClientAttestationSigAlgs = ctx.AuthnMethodAttestationJWTSigAlgs
+		config.ClientAttestationPoPSigAlgs = ctx.AuthnMethodAttestationJWTPoPSigAlgs
+	}
+
 	if ctx.PAREnabled {
 		config.PARRequired = ctx.PARRequired
 		config.PAREndpoint = ctx.BaseURL() + ctx.PAREndpoint
