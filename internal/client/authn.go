@@ -247,7 +247,7 @@ func authenticatePrivateKeyJWT(ctx oidc.Context, c *goidc.Client, authnCtx Authn
 			errors.New("the client assertion key must be public"))
 	}
 
-	claims := jwt.Claims{}
+	var claims assertionClaims
 	if err := parsedAssertion.Claims(jwk.Key, &claims); err != nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
 	}
@@ -283,7 +283,7 @@ func authenticateSecretJWT(ctx oidc.Context, c *goidc.Client, authnCtx AuthnCont
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
 	}
 
-	claims := jwt.Claims{}
+	var claims assertionClaims
 	if err := parsedAssertion.Claims([]byte(c.Secret), &claims); err != nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client", err)
 	}
@@ -329,7 +329,19 @@ func assertion(ctx oidc.Context) (string, error) {
 	return assertion, nil
 }
 
-func areClaimsValid(ctx oidc.Context, claims jwt.Claims, client *goidc.Client, _ AuthnContext) error {
+type assertionClaims struct {
+	jwt.Claims
+	// Audience shadows jwt.Claims.Audience to keep the claim as sent, since
+	// jwt.Audience doesn't tell a string from an array.
+	Audience json.RawMessage `json:"aud"`
+}
+
+func areClaimsValid(ctx oidc.Context, claims assertionClaims, client *goidc.Client, _ AuthnContext) error {
+	if err := json.Unmarshal(claims.Audience, &claims.Claims.Audience); err != nil {
+		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
+			fmt.Errorf("the aud claim is invalid: %w", err))
+	}
+
 	if claims.Expiry == nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
 			errors.New("the exp claim is required in the client assertion"))
@@ -340,9 +352,11 @@ func areClaimsValid(ctx oidc.Context, claims jwt.Claims, client *goidc.Client, _
 			errors.New("the jti claim is required in the client assertion"))
 	}
 
-	if ctx.Profile == goidc.ProfileFAPI2 && len(claims.Audience) != 1 {
+	// [FAPI 2.0 §5.3.2.1] The issuer identifier must be sent as a string, not
+	// as an item in an array.
+	if ctx.Profile == goidc.ProfileFAPI2 && claims.Audience[0] != '"' {
 		return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
-			errors.New("the audience claim is invalid"))
+			errors.New("the aud claim must be a string"))
 	}
 
 	if err := ctx.ConsumeJTI(claims.ID); err != nil && !errors.Is(err, goidc.ErrNotFound) {

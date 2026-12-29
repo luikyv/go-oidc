@@ -342,6 +342,71 @@ func TestAuthenticated(t *testing.T) {
 			wantErr: goidc.ErrorCodeInvalidClient,
 		},
 		{
+			name: "private key jwt audience array",
+			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
+				ctx, c, jwk := setUpPrivateKeyJWTAuthn(t)
+				now := timeutil.TimestampNow()
+				claims := map[string]any{
+					goidc.ClaimIssuer:   c.ID,
+					goidc.ClaimSubject:  c.ID,
+					goidc.ClaimAudience: []string{ctx.Issuer()},
+					goidc.ClaimIssuedAt: now,
+					goidc.ClaimExpiry:   now + ctx.JWTLifetimeSecs - 10,
+					goidc.ClaimTokenID:  "random_jti",
+				}
+				ctx.Request.PostForm = map[string][]string{
+					"client_assertion":      {oidctest.Sign(t, claims, jwk)},
+					"client_assertion_type": {string(goidc.AssertionTypeJWTBearer)},
+				}
+				return ctx, nil
+			},
+			wantClientID: "random_client_id",
+		},
+		{
+			name: "private key jwt fapi 2 audience string",
+			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
+				ctx, c, jwk := setUpPrivateKeyJWTAuthn(t)
+				ctx.Profile = goidc.ProfileFAPI2
+				now := timeutil.TimestampNow()
+				claims := map[string]any{
+					goidc.ClaimIssuer:   c.ID,
+					goidc.ClaimSubject:  c.ID,
+					goidc.ClaimAudience: ctx.Issuer(),
+					goidc.ClaimIssuedAt: now,
+					goidc.ClaimExpiry:   now + ctx.JWTLifetimeSecs - 10,
+					goidc.ClaimTokenID:  "random_jti",
+				}
+				ctx.Request.PostForm = map[string][]string{
+					"client_assertion":      {oidctest.Sign(t, claims, jwk)},
+					"client_assertion_type": {string(goidc.AssertionTypeJWTBearer)},
+				}
+				return ctx, nil
+			},
+			wantClientID: "random_client_id",
+		},
+		{
+			name: "private key jwt fapi 2 audience array",
+			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
+				ctx, c, jwk := setUpPrivateKeyJWTAuthn(t)
+				ctx.Profile = goidc.ProfileFAPI2
+				now := timeutil.TimestampNow()
+				claims := map[string]any{
+					goidc.ClaimIssuer:   c.ID,
+					goidc.ClaimSubject:  c.ID,
+					goidc.ClaimAudience: []string{ctx.Issuer()},
+					goidc.ClaimIssuedAt: now,
+					goidc.ClaimExpiry:   now + ctx.JWTLifetimeSecs - 10,
+					goidc.ClaimTokenID:  "random_jti",
+				}
+				ctx.Request.PostForm = map[string][]string{
+					"client_assertion":      {oidctest.Sign(t, claims, jwk)},
+					"client_assertion_type": {string(goidc.AssertionTypeJWTBearer)},
+				}
+				return ctx, nil
+			},
+			wantErr: goidc.ErrorCodeInvalidClient,
+		},
+		{
 			name: "private key jwt invalid expiry claim",
 			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
 				ctx, c, jwk := setUpPrivateKeyJWTAuthn(t)
