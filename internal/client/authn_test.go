@@ -715,6 +715,54 @@ func TestAuthenticated(t *testing.T) {
 			wantClientID: "random_client_id",
 		},
 		{
+			name: "attestation jwt algorithm not allowed",
+			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
+				ctx, c, issuerKey, clientKey := setUpAttestationAuthn(t)
+				ctx.AuthnMethodAttestationJWTSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
+				cnfJWK := jose.JSONWebKey{Key: clientKey.Public(), Algorithm: string(goidc.SigAlgES256)}
+				clientJWK := goidc.JSONWebKey{Key: clientKey, Algorithm: string(goidc.SigAlgES256)}
+
+				attestation := oidctest.SignWithOptions(t, map[string]any{
+					goidc.ClaimIssuer: "https://attester.example.com", goidc.ClaimSubject: c.ID,
+					goidc.ClaimExpiry: timeutil.TimestampNow() + 300, "cnf": map[string]any{"jwk": cnfJWK},
+				}, issuerKey, (&jose.SignerOptions{}).WithType("oauth-client-attestation+jwt"))
+				ctx.Request.Header.Set("Oauth-Client-Attestation", attestation)
+
+				pop := oidctest.SignWithOptions(t, map[string]any{
+					goidc.ClaimIssuer: c.ID, goidc.ClaimAudience: ctx.Issuer(),
+					goidc.ClaimExpiry: timeutil.TimestampNow() + 60, goidc.ClaimIssuedAt: timeutil.TimestampNow(),
+					goidc.ClaimTokenID: "pop_jti",
+				}, clientJWK, (&jose.SignerOptions{}).WithType("oauth-client-attestation-pop+jwt"))
+				ctx.Request.Header.Set("Oauth-Client-Attestation-Pop", pop)
+				return ctx, nil
+			},
+			wantErr: goidc.ErrorCodeInvalidClient,
+		},
+		{
+			name: "attestation pop algorithm not allowed",
+			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
+				ctx, c, issuerKey, clientKey := setUpAttestationAuthn(t)
+				ctx.AuthnMethodAttestationJWTPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgPS256}
+				cnfJWK := jose.JSONWebKey{Key: clientKey.Public(), Algorithm: string(goidc.SigAlgES256)}
+				clientJWK := goidc.JSONWebKey{Key: clientKey, Algorithm: string(goidc.SigAlgES256)}
+
+				attestation := oidctest.SignWithOptions(t, map[string]any{
+					goidc.ClaimIssuer: "https://attester.example.com", goidc.ClaimSubject: c.ID,
+					goidc.ClaimExpiry: timeutil.TimestampNow() + 300, "cnf": map[string]any{"jwk": cnfJWK},
+				}, issuerKey, (&jose.SignerOptions{}).WithType("oauth-client-attestation+jwt"))
+				ctx.Request.Header.Set("Oauth-Client-Attestation", attestation)
+
+				pop := oidctest.SignWithOptions(t, map[string]any{
+					goidc.ClaimIssuer: c.ID, goidc.ClaimAudience: ctx.Issuer(),
+					goidc.ClaimExpiry: timeutil.TimestampNow() + 60, goidc.ClaimIssuedAt: timeutil.TimestampNow(),
+					goidc.ClaimTokenID: "pop_jti",
+				}, clientJWK, (&jose.SignerOptions{}).WithType("oauth-client-attestation-pop+jwt"))
+				ctx.Request.Header.Set("Oauth-Client-Attestation-Pop", pop)
+				return ctx, nil
+			},
+			wantErr: goidc.ErrorCodeInvalidClient,
+		},
+		{
 			name: "attestation jwt combined mode success",
 			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
 				ctx, c, issuerKey, clientKey := setUpAttestationAuthn(t)
@@ -1299,6 +1347,7 @@ func TestExtractID(t *testing.T) {
 			name: "from attestation header",
 			setup: func(t *testing.T) oidc.Context {
 				ctx := oidctest.NewContext(t)
+				ctx.AuthnMethodAttestationJWTSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgRS256}
 				issuerKey := oidctest.PrivateRS256JWK(t, "issuer_key", goidc.KeyUsageSignature)
 				attestation := oidctest.SignWithOptions(t, map[string]any{
 					goidc.ClaimIssuer:  "https://attester.example.com",
@@ -1313,6 +1362,7 @@ func TestExtractID(t *testing.T) {
 			name: "attestation header missing sub",
 			setup: func(t *testing.T) oidc.Context {
 				ctx := oidctest.NewContext(t)
+				ctx.AuthnMethodAttestationJWTSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgRS256}
 				issuerKey := oidctest.PrivateRS256JWK(t, "issuer_key", goidc.KeyUsageSignature)
 				attestation := oidctest.SignWithOptions(t, map[string]any{
 					goidc.ClaimIssuer: "https://attester.example.com",
@@ -1346,6 +1396,7 @@ func TestExtractID(t *testing.T) {
 			name: "post form and attestation consistent",
 			setup: func(t *testing.T) oidc.Context {
 				ctx := oidctest.NewContext(t)
+				ctx.AuthnMethodAttestationJWTSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgRS256}
 				issuerKey := oidctest.PrivateRS256JWK(t, "issuer_key", goidc.KeyUsageSignature)
 				attestation := oidctest.SignWithOptions(t, map[string]any{
 					goidc.ClaimIssuer:  "https://attester.example.com",
@@ -1363,6 +1414,7 @@ func TestExtractID(t *testing.T) {
 			name: "post form and attestation conflicting",
 			setup: func(t *testing.T) oidc.Context {
 				ctx := oidctest.NewContext(t)
+				ctx.AuthnMethodAttestationJWTSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgRS256}
 				issuerKey := oidctest.PrivateRS256JWK(t, "issuer_key", goidc.KeyUsageSignature)
 				attestation := oidctest.SignWithOptions(t, map[string]any{
 					goidc.ClaimIssuer:  "https://attester.example.com",
@@ -1554,6 +1606,8 @@ func setUpAttestationAuthn(t *testing.T) (
 
 	ctx = oidctest.NewContext(t)
 	ctx.AuthnMethods = []goidc.AuthnMethod{goidc.AuthnMethodAttestationJWT}
+	ctx.AuthnMethodAttestationJWTSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgRS256}
+	ctx.AuthnMethodAttestationJWTPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
 	ctx.JWTLifetimeSecs = 600
 
 	issuerKey = oidctest.PrivateRS256JWK(t, "issuer_key", goidc.KeyUsageSignature)

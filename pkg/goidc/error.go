@@ -48,7 +48,14 @@ const (
 	ErrorCodeInvalidMetadata          ErrorCode = "invalid_metadata"
 	// ErrorCodeInvalidTransactionID signals that the transaction_id used to
 	// poll the deferred credential endpoint is invalid. See [OIDC4VCI §9.3].
-	ErrorCodeInvalidTransactionID ErrorCode = "invalid_transaction_id"
+	ErrorCodeInvalidTransactionID           ErrorCode = "invalid_transaction_id"
+	ErrorCodeInvalidProof                   ErrorCode = "invalid_proof"
+	ErrorCodeInvalidNonce                   ErrorCode = "invalid_nonce"
+	ErrorCodeUnknownCredentialConfiguration ErrorCode = "unknown_credential_configuration"
+	ErrorCodeUnknownCredentialIdentifier    ErrorCode = "unknown_credential_identifier"
+	ErrorCodeInvalidEncryptionParameters    ErrorCode = "invalid_encryption_parameters"
+	ErrorCodeInvalidNotificationID          ErrorCode = "invalid_notification_id"
+	ErrorCodeInvalidNotificationRequest     ErrorCode = "invalid_notification_request"
 )
 
 func (c ErrorCode) StatusCode() int {

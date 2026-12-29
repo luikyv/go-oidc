@@ -437,6 +437,8 @@ type AttestationJWTAuthnOption Option
 // authentication method. f resolves the issuer trusted to attest each client,
 // for instance from a static list, a registry or a trust list. f decides who
 // is trusted: returning an issuer for any input trusts every attester.
+// By default, all asymmetric signature algorithms are accepted for both the
+// attestation and the attestation PoP JWTs.
 func WithAttestationJWTAuthn(f goidc.AttestationIssuerFunc, opts ...AttestationJWTAuthnOption) Option {
 	return func(p *Provider) error {
 		if f == nil {
@@ -444,6 +446,8 @@ func WithAttestationJWTAuthn(f goidc.AttestationIssuerFunc, opts ...AttestationJ
 		}
 		p.config.AuthnMethods = append(p.config.AuthnMethods, goidc.AuthnMethodAttestationJWT)
 		p.config.AuthnMethodAttestationJWTIssuerFunc = f
+		p.config.AuthnMethodAttestationJWTSigAlgs = asymmetricSigAlgs
+		p.config.AuthnMethodAttestationJWTPoPSigAlgs = asymmetricSigAlgs
 		for _, opt := range opts {
 			if err := opt(p); err != nil {
 				return err
@@ -458,6 +462,49 @@ func WithAttestationIssuerHTTPClient(f goidc.HTTPClientFunc) AttestationJWTAuthn
 		p.config.AuthnMethodAttestationJWTHTTPClientFunc = f
 		return nil
 	}
+}
+
+// WithAttestationSigAlgs sets the signature algorithms accepted for the
+// client attestation JWT.
+func WithAttestationSigAlgs(algs ...goidc.SignatureAlgorithm) AttestationJWTAuthnOption {
+	return func(p *Provider) error {
+		if err := validateAsymmetricSigAlgs(algs); err != nil {
+			return fmt.Errorf("invalid client attestation signature algorithms: %w", err)
+		}
+		p.config.AuthnMethodAttestationJWTSigAlgs = algs
+		return nil
+	}
+}
+
+// WithAttestationPoPSigAlgs sets the signature algorithms accepted for the
+// client attestation PoP JWT.
+func WithAttestationPoPSigAlgs(algs ...goidc.SignatureAlgorithm) AttestationJWTAuthnOption {
+	return func(p *Provider) error {
+		if err := validateAsymmetricSigAlgs(algs); err != nil {
+			return fmt.Errorf("invalid client attestation PoP signature algorithms: %w", err)
+		}
+		p.config.AuthnMethodAttestationJWTPoPSigAlgs = algs
+		return nil
+	}
+}
+
+var asymmetricSigAlgs = []goidc.SignatureAlgorithm{
+	goidc.SigAlgRS256, goidc.SigAlgRS384, goidc.SigAlgRS512,
+	goidc.SigAlgES256, goidc.SigAlgES384, goidc.SigAlgES512,
+	goidc.SigAlgPS256, goidc.SigAlgPS384, goidc.SigAlgPS512,
+	goidc.SigAlgMLDSA44, goidc.SigAlgMLDSA65, goidc.SigAlgMLDSA87,
+}
+
+func validateAsymmetricSigAlgs(algs []goidc.SignatureAlgorithm) error {
+	if len(algs) == 0 {
+		return errors.New("at least one signature algorithm is required")
+	}
+	for _, a := range algs {
+		if a == goidc.SigAlgNone || strings.HasPrefix(string(a), "HS") {
+			return fmt.Errorf("algorithm %s is not asymmetric", a)
+		}
+	}
+	return nil
 }
 
 // WithClientSecretVerifier replaces the default constant-time compare
@@ -2197,27 +2244,38 @@ func WithVCISelfNotification(manager goidc.VCNotificationManager, handler goidc.
 	}
 }
 
-// WithVCISelfResponseEncryption enables encryption of credential responses from
-// the self credential issuer. Both key encryption and content encryption
-// algorithms must be provided. The first content encryption algorithm is used as
-// the default.
-type VCISelfResponseEncryptionOption VCISelfOption
+type VCISelfEncryptionOption VCISelfOption
 
-func WithVCISelfResponseEncryption(
+// WithVCISelfEncryption enables encryption of the credential and deferred
+// credential requests and responses of the self credential issuer.
+// jwks holds the credential issuer's private encryption keys. Their public
+// part is published in the credential issuer metadata, and wallets encrypt
+// requests with them. Each key must have a "kid" and an "alg".
+// Wallets provide the key responses are encrypted with in the request.
+// Requests and responses are enabled together because a request asking for an
+// encrypted response must be encrypted itself.
+// keyAlgs and contentAlgs are the algorithms accepted for both requests and
+// responses.
+func WithVCISelfEncryption(
+	jwks goidc.JWKSFunc,
 	keyAlgs []goidc.KeyEncryptionAlgorithm,
 	contentAlgs []goidc.ContentEncryptionAlgorithm,
-	opts ...VCISelfResponseEncryptionOption,
+	opts ...VCISelfEncryptionOption,
 ) VCISelfOption {
 	return func(p *Provider) error {
+		if jwks == nil {
+			return errors.New("a jwks is required for VCI self encryption")
+		}
 		if len(keyAlgs) == 0 {
-			return errors.New("at least one key encryption algorithm is required for VCI self response encryption")
+			return errors.New("at least one key encryption algorithm is required for VCI self encryption")
 		}
 		if len(contentAlgs) == 0 {
-			return errors.New("at least one content encryption algorithm is required for VCI self response encryption")
+			return errors.New("at least one content encryption algorithm is required for VCI self encryption")
 		}
-		p.config.VCISelfResponseEncEnabled = true
-		p.config.VCISelfResponseEncKeyAlgs = keyAlgs
-		p.config.VCISelfResponseEncContentAlgs = contentAlgs
+		p.config.VCISelfEncEnabled = true
+		p.config.VCISelfEncJWKSFunc = jwks
+		p.config.VCISelfEncKeyAlgs = keyAlgs
+		p.config.VCISelfEncContentAlgs = contentAlgs
 		for _, opt := range opts {
 			if err := opt(p); err != nil {
 				return err
@@ -2227,11 +2285,11 @@ func WithVCISelfResponseEncryption(
 	}
 }
 
-// WithVCISelfResponseEncryptionRequired requires wallets to request encrypted
-// credential responses.
-func WithVCISelfResponseEncryptionRequired() VCISelfResponseEncryptionOption {
+// WithVCISelfEncryptionRequired requires wallets to encrypt their requests and
+// to request encrypted responses.
+func WithVCISelfEncryptionRequired() VCISelfEncryptionOption {
 	return func(p *Provider) error {
-		p.config.VCISelfResponseEncRequired = true
+		p.config.VCISelfEncRequired = true
 		return nil
 	}
 }

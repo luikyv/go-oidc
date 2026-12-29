@@ -1,6 +1,25 @@
 {
     "alias": "goidc",
     "description": "OID4VCI issuer test config for the go-oidc VCI example",
+    "browser": [
+        {
+            "match": "https://auth.localhost*/authorize*",
+            "tasks": [
+                {
+                    "task": "Verify complete",
+                    "match": "https://localhost.emobix.co.uk:8443/test/a/goidc/callback*",
+                    "commands": [
+                        [
+                            "wait",
+                            "id",
+                            "submission_complete",
+                            10
+                        ]
+                    ]
+                }
+            ]
+        }
+    ],
     "server": {
         "discoveryUrl": "https://auth.localhost/.well-known/openid-configuration"
     },

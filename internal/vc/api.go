@@ -2,6 +2,8 @@ package vc
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,16 +48,32 @@ func RegisterHandlers(router *http.ServeMux, config *oidc.Configuration, middlew
 }
 
 func handleMetadata(ctx oidc.Context) {
-	if err := ctx.Write(newMetadata(ctx), http.StatusOK); err != nil {
+	m, err := newMetadata(ctx)
+	if err != nil {
+		ctx.WriteError(err)
+		return
+	}
+
+	if err := ctx.Write(m, http.StatusOK); err != nil {
 		ctx.WriteError(err)
 	}
 }
 
 func handleCredential(ctx oidc.Context) {
 	var req request
-	if err := json.NewDecoder(ctx.Request.Body).Decode(&req); err != nil {
-		ctx.WriteError(goidc.NewError(goidc.ErrorCodeInvalidRequest, "invalid request"))
-		return
+	switch ctx.MediaType() {
+	case contentTypeJWT:
+		jwe, err := io.ReadAll(ctx.Request.Body)
+		if err != nil {
+			ctx.WriteError(goidc.WrapError(goidc.ErrorCodeInvalidCredentialRequest, "invalid request", fmt.Errorf("could not read the encrypted request: %w", err)))
+			return
+		}
+		req.JWE = string(jwe)
+	default:
+		if err := json.NewDecoder(ctx.Request.Body).Decode(&req); err != nil {
+			ctx.WriteError(goidc.WrapError(goidc.ErrorCodeInvalidCredentialRequest, "invalid request", err))
+			return
+		}
 	}
 
 	resp, err := issue(ctx, req)
@@ -83,9 +101,19 @@ func handleCredential(ctx oidc.Context) {
 
 func handleDeferredCredential(ctx oidc.Context) {
 	var req deferredRequest
-	if err := json.NewDecoder(ctx.Request.Body).Decode(&req); err != nil {
-		ctx.WriteError(goidc.NewError(goidc.ErrorCodeInvalidRequest, "invalid request"))
-		return
+	switch ctx.MediaType() {
+	case contentTypeJWT:
+		jwe, err := io.ReadAll(ctx.Request.Body)
+		if err != nil {
+			ctx.WriteError(goidc.WrapError(goidc.ErrorCodeInvalidCredentialRequest, "invalid request", fmt.Errorf("could not read the encrypted request: %w", err)))
+			return
+		}
+		req.JWE = string(jwe)
+	default:
+		if err := json.NewDecoder(ctx.Request.Body).Decode(&req); err != nil {
+			ctx.WriteError(goidc.WrapError(goidc.ErrorCodeInvalidCredentialRequest, "invalid request", err))
+			return
+		}
 	}
 
 	resp, err := deferredCredential(ctx, req)
@@ -114,7 +142,7 @@ func handleDeferredCredential(ctx oidc.Context) {
 func handleNotification(ctx oidc.Context) {
 	var req notificationRequest
 	if err := json.NewDecoder(ctx.Request.Body).Decode(&req); err != nil {
-		ctx.WriteError(goidc.NewError(goidc.ErrorCodeInvalidRequest, "invalid request"))
+		ctx.WriteError(goidc.NewError(goidc.ErrorCodeInvalidNotificationRequest, "invalid request"))
 		return
 	}
 

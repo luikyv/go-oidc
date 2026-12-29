@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/go-cmp/cmp"
+	"github.com/luikyv/go-oidc/internal/joseutil"
 	"github.com/luikyv/go-oidc/internal/oidc"
 	"github.com/luikyv/go-oidc/internal/oidctest"
 	"github.com/luikyv/go-oidc/internal/timeutil"
@@ -16,6 +17,11 @@ import (
 )
 
 func TestNewMetadata(t *testing.T) {
+	issuerEncJWK := oidctest.PrivateRSAOAEPJWK(t, "issuer_enc_key")
+	encJWKSFunc := func(context.Context) (goidc.JSONWebKeySet, error) {
+		return goidc.JSONWebKeySet{Keys: []goidc.JSONWebKey{issuerEncJWK}}, nil
+	}
+
 	baseConfig := func() *oidc.Configuration {
 		return &oidc.Configuration{
 			Host:                      "https://op.example.com",
@@ -60,26 +66,30 @@ func TestNewMetadata(t *testing.T) {
 			},
 		},
 		{
-			name: "response encryption omitted when disabled",
+			name: "encryption omitted when disabled",
 			config: func() *oidc.Configuration {
 				config := baseConfig()
-				config.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				config.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				config.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				config.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return config
 			},
 			check: func(t *testing.T, m metadata) {
 				if m.CredentialResponseEncryption != nil {
 					t.Fatal("credential_response_encryption must be omitted")
 				}
+				if m.CredentialRequestEncryption != nil {
+					t.Fatal("credential_request_encryption must be omitted")
+				}
 			},
 		},
 		{
-			name: "response encryption advertised when enabled",
+			name: "encryption advertised when enabled",
 			config: func() *oidc.Configuration {
 				config := baseConfig()
-				config.VCISelfResponseEncEnabled = true
-				config.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				config.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				config.VCISelfEncEnabled = true
+				config.VCISelfEncJWKSFunc = encJWKSFunc
+				config.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				config.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return config
 			},
 			check: func(t *testing.T, m metadata) {
@@ -93,26 +103,43 @@ func TestNewMetadata(t *testing.T) {
 					t.Error(diff)
 				}
 				if m.CredentialResponseEncryption.EncryptionRequired {
-					t.Fatal("encryption_required = true, want false")
+					t.Fatal("credential_response_encryption.encryption_required = true, want false")
+				}
+
+				if m.CredentialRequestEncryption == nil {
+					t.Fatal("credential_request_encryption must be advertised")
+				}
+				if len(m.CredentialRequestEncryption.JWKS.Keys) != 1 || m.CredentialRequestEncryption.JWKS.Keys[0].KeyID != issuerEncJWK.KeyID {
+					t.Fatalf("credential_request_encryption.jwks = %v, want the issuer encryption key", m.CredentialRequestEncryption.JWKS)
+				}
+				if !m.CredentialRequestEncryption.JWKS.Keys[0].IsPublic() {
+					t.Fatal("credential_request_encryption.jwks must only have public keys")
+				}
+				if diff := cmp.Diff(m.CredentialRequestEncryption.EncValuesSupported, []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}); diff != "" {
+					t.Error(diff)
+				}
+				if m.CredentialRequestEncryption.EncryptionRequired {
+					t.Fatal("credential_request_encryption.encryption_required = true, want false")
 				}
 			},
 		},
 		{
-			name: "response encryption advertised when required",
+			name: "encryption advertised when required",
 			config: func() *oidc.Configuration {
 				config := baseConfig()
-				config.VCISelfResponseEncEnabled = true
-				config.VCISelfResponseEncRequired = true
-				config.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				config.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				config.VCISelfEncEnabled = true
+				config.VCISelfEncRequired = true
+				config.VCISelfEncJWKSFunc = encJWKSFunc
+				config.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				config.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return config
 			},
 			check: func(t *testing.T, m metadata) {
-				if m.CredentialResponseEncryption == nil {
-					t.Fatal("credential_response_encryption must be advertised")
+				if m.CredentialResponseEncryption == nil || !m.CredentialResponseEncryption.EncryptionRequired {
+					t.Fatal("credential_response_encryption.encryption_required must be true")
 				}
-				if !m.CredentialResponseEncryption.EncryptionRequired {
-					t.Fatal("encryption_required = false, want true")
+				if m.CredentialRequestEncryption == nil || !m.CredentialRequestEncryption.EncryptionRequired {
+					t.Fatal("credential_request_encryption.encryption_required must be true")
 				}
 			},
 		},
@@ -187,7 +214,10 @@ func TestNewMetadata(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			m := newMetadata(oidc.Context{Configuration: test.config()})
+			m, err := newMetadata(oidc.Context{Configuration: test.config()})
+			if err != nil {
+				t.Fatal(err)
+			}
 			test.check(t, m)
 		})
 	}
@@ -206,6 +236,11 @@ func TestResolve_Disabled(t *testing.T) {
 func TestIssue(t *testing.T) {
 	scope := goidc.NewScope("identity")
 	encJWK := oidctest.PrivateRSAOAEPJWK(t, "wallet_key")
+	encJWKOAEP256 := oidctest.PrivateRSAOAEP256JWK(t, "wallet_key")
+	issuerEncJWK := oidctest.PrivateRSAOAEPJWK(t, "issuer_key")
+	issuerEncJWKSFunc := func(context.Context) (goidc.JSONWebKeySet, error) {
+		return goidc.JSONWebKeySet{Keys: []goidc.JSONWebKey{issuerEncJWK}}, nil
+	}
 
 	checkDeferred := func(t *testing.T, ctx oidc.Context, resp response, wantInterval int) {
 		t.Helper()
@@ -246,18 +281,21 @@ func TestIssue(t *testing.T) {
 			name: "encrypted response",
 			ctx: func(t *testing.T) oidc.Context {
 				ctx := newCredentialIssueContext(t, scope)
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncRequired = true
-				ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncRequired = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return ctx
 			},
 			req: request{
-				CredentialConfigurationID: "identity",
-				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK.Public(),
-					ContentEncAlg: goidc.ContentEncAlgA128GCM,
-				},
+				JWE: encryptRequest(t, request{
+					CredentialConfigurationID: "identity",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWK.Public(),
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
 			},
 			check: func(t *testing.T, ctx oidc.Context, resp response) {
 				if resp.JWT == "" {
@@ -287,21 +325,95 @@ func TestIssue(t *testing.T) {
 			},
 		},
 		{
-			name: "required encryption missing",
+			name: "no credential configuration id or identifier",
+			ctx: func(t *testing.T) oidc.Context {
+				return newCredentialIssueContext(t, scope)
+			},
+			req:      request{},
+			wantCode: goidc.ErrorCodeInvalidCredentialRequest,
+		},
+		{
+			name: "both credential configuration id and identifier",
+			ctx: func(t *testing.T) oidc.Context {
+				return newCredentialIssueContext(t, scope)
+			},
+			req:      request{CredentialConfigurationID: "identity", CredentialIdentifier: "identity_1"},
+			wantCode: goidc.ErrorCodeInvalidCredentialRequest,
+		},
+		{
+			name: "unknown credential configuration",
+			ctx: func(t *testing.T) oidc.Context {
+				return newCredentialIssueContext(t, scope)
+			},
+			req:      request{CredentialConfigurationID: "unknown"},
+			wantCode: goidc.ErrorCodeUnknownCredentialConfiguration,
+		},
+		{
+			name: "unknown credential identifier",
+			ctx: func(t *testing.T) oidc.Context {
+				return newCredentialIssueContext(t, scope)
+			},
+			req:      request{CredentialIdentifier: "identity_1"},
+			wantCode: goidc.ErrorCodeUnknownCredentialIdentifier,
+		},
+		{
+			name: "credential configuration scope not granted",
 			ctx: func(t *testing.T) oidc.Context {
 				ctx := newCredentialIssueContext(t, scope)
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncRequired = true
+				config := ctx.VCISelfConfigurations["identity"]
+				config.Scope = goidc.NewScope("other")
+				ctx.VCISelfConfigurations["identity"] = config
 				return ctx
 			},
 			req:      request{CredentialConfigurationID: "identity"},
-			wantCode: goidc.ErrorCodeInvalidRequest,
+			wantCode: goidc.ErrorCodeInvalidToken,
 		},
 		{
-			name: "request encryption when unsupported",
+			name: "proof missing",
+			ctx: func(t *testing.T) oidc.Context {
+				return newProofContext(t, scope)
+			},
+			req:      request{CredentialConfigurationID: "identity"},
+			wantCode: goidc.ErrorCodeInvalidProof,
+		},
+		{
+			name: "proof invalid signature",
+			ctx: func(t *testing.T) oidc.Context {
+				return newProofContext(t, scope)
+			},
+			req: func() request {
+				signingKey := oidctest.PrivatePS256JWK(t, "signing_key", goidc.KeyUsageSignature)
+				otherKey := oidctest.PrivatePS256JWK(t, "other_key", goidc.KeyUsageSignature)
+				proof := oidctest.SignWithOptions(t, map[string]any{
+					goidc.ClaimIssuer:   "client",
+					goidc.ClaimAudience: oidctest.NewContext(t).Host,
+					goidc.ClaimIssuedAt: timeutil.TimestampNow(),
+				}, signingKey, (&jose.SignerOptions{}).WithType(jwtTypeProofJWT).WithHeader("jwk", otherKey.Public()))
+				req := request{CredentialConfigurationID: "identity"}
+				req.Proofs.JWT = []string{proof}
+				return req
+			}(),
+			wantCode: goidc.ErrorCodeInvalidProof,
+		},
+		{
+			name: "required encryption missing",
 			ctx: func(t *testing.T) oidc.Context {
 				ctx := newCredentialIssueContext(t, scope)
-				ctx.VCISelfResponseEncEnabled = true
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncRequired = true
+				return ctx
+			},
+			req:      request{CredentialConfigurationID: "identity"},
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
+		},
+		{
+			name: "response encryption in unencrypted request",
+			ctx: func(t *testing.T) oidc.Context {
+				ctx := newCredentialIssueContext(t, scope)
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return ctx
 			},
 			req: request{
@@ -311,81 +423,187 @@ func TestIssue(t *testing.T) {
 					ContentEncAlg: goidc.ContentEncAlgA128GCM,
 				},
 			},
-			wantCode: goidc.ErrorCodeInvalidRequest,
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
+		},
+		{
+			name: "encrypted request",
+			ctx: func(t *testing.T) oidc.Context {
+				ctx := newCredentialIssueContext(t, scope)
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				return ctx
+			},
+			req: request{
+				JWE: encryptRequest(t, request{CredentialConfigurationID: "identity"}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
+			},
+			check: func(t *testing.T, ctx oidc.Context, resp response) {
+				if resp.JWT != "" {
+					t.Fatal("the response must not be encrypted")
+				}
+				if len(resp.Credentials) != 1 || resp.Credentials[0].Credential != "credential" {
+					t.Fatalf("credentials = %+v, want credential", resp.Credentials)
+				}
+			},
+		},
+		{
+			name: "encrypted request when encryption disabled",
+			ctx: func(t *testing.T) oidc.Context {
+				return newCredentialIssueContext(t, scope)
+			},
+			req: request{
+				JWE: encryptRequest(t, request{CredentialConfigurationID: "identity"}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
+			},
+			wantCode: goidc.ErrorCodeInvalidCredentialRequest,
+		},
+		{
+			name: "encrypted request with unknown key",
+			ctx: func(t *testing.T) oidc.Context {
+				ctx := newCredentialIssueContext(t, scope)
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				return ctx
+			},
+			req: request{
+				JWE: encryptRequest(t, request{CredentialConfigurationID: "identity"}, oidctest.PrivateRSAOAEPJWK(t, "unknown_key"), goidc.ContentEncAlgA128GCM),
+			},
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
+		},
+		{
+			name: "encrypted request with alg different from the key",
+			ctx: func(t *testing.T) oidc.Context {
+				ctx := newCredentialIssueContext(t, scope)
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP, goidc.KeyEncRSAOAEP256}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				return ctx
+			},
+			req: request{
+				JWE: func() string {
+					jwk := issuerEncJWK
+					jwk.Algorithm = string(goidc.KeyEncRSAOAEP256)
+					return encryptRequest(t, request{CredentialConfigurationID: "identity"}, jwk, goidc.ContentEncAlgA128GCM)
+				}(),
+			},
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
+		},
+		{
+			name: "encrypted request with unsupported content algorithm",
+			ctx: func(t *testing.T) oidc.Context {
+				ctx := newCredentialIssueContext(t, scope)
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA256GCM}
+				return ctx
+			},
+			req: request{
+				JWE: encryptRequest(t, request{CredentialConfigurationID: "identity"}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
+			},
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
+		},
+		{
+			name: "malformed encrypted request",
+			ctx: func(t *testing.T) oidc.Context {
+				ctx := newCredentialIssueContext(t, scope)
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				return ctx
+			},
+			req:      request{JWE: "invalid"},
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
 		},
 		{
 			name: "private jwk",
 			ctx: func(t *testing.T) oidc.Context {
 				ctx := newCredentialIssueContext(t, scope)
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return ctx
 			},
 			req: request{
-				CredentialConfigurationID: "identity",
-				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK,
-					ContentEncAlg: goidc.ContentEncAlgA128GCM,
-				},
+				JWE: encryptRequest(t, request{
+					CredentialConfigurationID: "identity",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWK,
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
 			},
-			wantCode: goidc.ErrorCodeInvalidRequest,
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
 		},
 		{
 			name: "unsupported key algorithm",
 			ctx: func(t *testing.T) oidc.Context {
 				ctx := newCredentialIssueContext(t, scope)
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP256}
-				ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return ctx
 			},
 			req: request{
-				CredentialConfigurationID: "identity",
-				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK.Public(),
-					ContentEncAlg: goidc.ContentEncAlgA128GCM,
-				},
+				JWE: encryptRequest(t, request{
+					CredentialConfigurationID: "identity",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWKOAEP256.Public(),
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
 			},
-			wantCode: goidc.ErrorCodeInvalidRequest,
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
 		},
 		{
 			name: "unsupported content algorithm",
 			ctx: func(t *testing.T) oidc.Context {
 				ctx := newCredentialIssueContext(t, scope)
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA256GCM}
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA256GCM}
 				return ctx
 			},
 			req: request{
-				CredentialConfigurationID: "identity",
-				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK.Public(),
-					ContentEncAlg: goidc.ContentEncAlgA128GCM,
-				},
+				JWE: encryptRequest(t, request{
+					CredentialConfigurationID: "identity",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWK.Public(),
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA256GCM),
 			},
-			wantCode: goidc.ErrorCodeInvalidRequest,
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
 		},
 		{
 			name: "zip unsupported",
 			ctx: func(t *testing.T) oidc.Context {
 				ctx := newCredentialIssueContext(t, scope)
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				ctx.VCISelfResponseEncCompressionEnabled = true
 				return ctx
 			},
 			req: request{
-				CredentialConfigurationID: "identity",
-				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK.Public(),
-					ContentEncAlg: goidc.ContentEncAlgA128GCM,
-					ZipAlg:        "DEF",
-				},
+				JWE: encryptRequest(t, request{
+					CredentialConfigurationID: "identity",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWK.Public(),
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+						ZipAlg:        "DEF",
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
 			},
-			wantCode: goidc.ErrorCodeInvalidRequest,
+			wantCode: goidc.ErrorCodeInvalidEncryptionParameters,
 		},
 		{
 			name: "notification id",
@@ -492,6 +710,23 @@ func TestIssue(t *testing.T) {
 	}
 }
 
+// encryptRequest encrypts req to the credential issuer key jwk, as a wallet
+// does when it sends an encrypted request.
+func encryptRequest(t *testing.T, req any, jwk goidc.JSONWebKey, enc goidc.ContentEncryptionAlgorithm) string {
+	t.Helper()
+
+	payload, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	jwe, err := joseutil.Encrypt(string(payload), jwk.Public(), enc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jwe
+}
+
 func newCredentialIssueContext(t *testing.T, scope goidc.Scope) oidc.Context {
 	t.Helper()
 
@@ -534,6 +769,19 @@ func newCredentialIssueContext(t *testing.T, scope goidc.Scope) oidc.Context {
 	return ctx
 }
 
+func newProofContext(t *testing.T, scope goidc.Scope) oidc.Context {
+	t.Helper()
+
+	ctx := newCredentialIssueContext(t, scope)
+	ctx.VCISelfBatchSize = 1
+	config := ctx.VCISelfConfigurations["identity"]
+	config.ProofTypes = map[goidc.VCProofType]goidc.VCProofConfiguration{
+		goidc.VCProofTypeJWT: {SigAlgs: []goidc.SignatureAlgorithm{goidc.SigAlgPS256}},
+	}
+	ctx.VCISelfConfigurations["identity"] = config
+	return ctx
+}
+
 func newDeferredContext(t *testing.T, isDeferred goidc.VCIsDeferredFunc) oidc.Context {
 	t.Helper()
 
@@ -561,7 +809,7 @@ func TestDeferredCredential_Errors(t *testing.T) {
 		{
 			name:     "missing transaction id",
 			req:      deferredRequest{},
-			wantCode: goidc.ErrorCodeInvalidRequest,
+			wantCode: goidc.ErrorCodeInvalidCredentialRequest,
 		},
 		{
 			name: "invalid token",
@@ -719,6 +967,11 @@ func TestDeferredCredential_Poll(t *testing.T) {
 
 func TestDeferredCredential_ResponseEncryptionValidation(t *testing.T) {
 	encJWK := oidctest.PrivateRSAOAEPJWK(t, "wallet_key")
+	encJWKOAEP256 := oidctest.PrivateRSAOAEP256JWK(t, "wallet_key")
+	issuerEncJWK := oidctest.PrivateRSAOAEPJWK(t, "issuer_key")
+	issuerEncJWKSFunc := func(context.Context) (goidc.JSONWebKeySet, error) {
+		return goidc.JSONWebKeySet{Keys: []goidc.JSONWebKey{issuerEncJWK}}, nil
+	}
 
 	tests := []struct {
 		name  string
@@ -728,58 +981,97 @@ func TestDeferredCredential_ResponseEncryptionValidation(t *testing.T) {
 		{
 			name: "required encryption missing",
 			setup: func(ctx oidc.Context) oidc.Context {
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncRequired = true
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncRequired = true
 				return ctx
 			},
 			req: deferredRequest{TransactionID: "txn_id"},
 		},
 		{
-			name: "private jwk",
+			name: "response encryption in unencrypted request",
 			setup: func(ctx oidc.Context) oidc.Context {
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return ctx
 			},
 			req: deferredRequest{
 				TransactionID: "txn_id",
 				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK,
+					JWK:           encJWK.Public(),
 					ContentEncAlg: goidc.ContentEncAlgA128GCM,
 				},
+			},
+		},
+		{
+			name: "encrypted request with unknown key",
+			setup: func(ctx oidc.Context) oidc.Context {
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				return ctx
+			},
+			req: deferredRequest{
+				JWE: encryptRequest(t, deferredRequest{TransactionID: "txn_id"}, oidctest.PrivateRSAOAEPJWK(t, "unknown_key"), goidc.ContentEncAlgA128GCM),
+			},
+		},
+		{
+			name: "private jwk",
+			setup: func(ctx oidc.Context) oidc.Context {
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				return ctx
+			},
+			req: deferredRequest{
+				JWE: encryptRequest(t, deferredRequest{
+					TransactionID: "txn_id",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWK,
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
 			},
 		},
 		{
 			name: "unsupported key algorithm",
 			setup: func(ctx oidc.Context) oidc.Context {
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP256}
-				ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 				return ctx
 			},
 			req: deferredRequest{
-				TransactionID: "txn_id",
-				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK.Public(),
-					ContentEncAlg: goidc.ContentEncAlgA128GCM,
-				},
+				JWE: encryptRequest(t, deferredRequest{
+					TransactionID: "txn_id",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWKOAEP256.Public(),
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
 			},
 		},
 		{
 			name: "unsupported content algorithm",
 			setup: func(ctx oidc.Context) oidc.Context {
-				ctx.VCISelfResponseEncEnabled = true
-				ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-				ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA256GCM}
+				ctx.VCISelfEncEnabled = true
+				ctx.VCISelfEncJWKSFunc = issuerEncJWKSFunc
+				ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+				ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA256GCM}
 				return ctx
 			},
 			req: deferredRequest{
-				TransactionID: "txn_id",
-				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK.Public(),
-					ContentEncAlg: goidc.ContentEncAlgA128GCM,
-				},
+				JWE: encryptRequest(t, deferredRequest{
+					TransactionID: "txn_id",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWK.Public(),
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA256GCM),
 			},
 		},
 	}
@@ -802,8 +1094,8 @@ func TestDeferredCredential_ResponseEncryptionValidation(t *testing.T) {
 
 			_, err := deferredCredential(ctx, test.req)
 			var oidcErr goidc.Error
-			if !errors.As(err, &oidcErr) || oidcErr.Code != goidc.ErrorCodeInvalidRequest {
-				t.Fatalf("error = %v, want code %q", err, goidc.ErrorCodeInvalidRequest)
+			if !errors.As(err, &oidcErr) || oidcErr.Code != goidc.ErrorCodeInvalidEncryptionParameters {
+				t.Fatalf("error = %v, want code %q", err, goidc.ErrorCodeInvalidEncryptionParameters)
 			}
 		})
 	}
@@ -811,6 +1103,7 @@ func TestDeferredCredential_ResponseEncryptionValidation(t *testing.T) {
 
 func TestDeferredCredential_ResponseEncryption(t *testing.T) {
 	encJWK := oidctest.PrivateRSAOAEPJWK(t, "wallet_key")
+	issuerEncJWK := oidctest.PrivateRSAOAEPJWK(t, "issuer_key")
 
 	tests := []struct {
 		name        string
@@ -835,9 +1128,12 @@ func TestDeferredCredential_ResponseEncryption(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := newDeferredContext(t, test.isDeferred)
-			ctx.VCISelfResponseEncEnabled = true
-			ctx.VCISelfResponseEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
-			ctx.VCISelfResponseEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
+			ctx.VCISelfEncEnabled = true
+			ctx.VCISelfEncJWKSFunc = func(context.Context) (goidc.JSONWebKeySet, error) {
+				return goidc.JSONWebKeySet{Keys: []goidc.JSONWebKey{issuerEncJWK}}, nil
+			}
+			ctx.VCISelfEncKeyAlgs = []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP}
+			ctx.VCISelfEncContentAlgs = []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM}
 			if err := ctx.VCSaveDeferral(&goidc.VCDeferral{
 				ID:                        "txn_id",
 				GrantID:                   "grant",
@@ -847,11 +1143,13 @@ func TestDeferredCredential_ResponseEncryption(t *testing.T) {
 			}
 
 			resp, err := deferredCredential(ctx, deferredRequest{
-				TransactionID: "txn_id",
-				CredentialResponseEncryption: &credentialResponseEncryption{
-					JWK:           encJWK.Public(),
-					ContentEncAlg: goidc.ContentEncAlgA128GCM,
-				},
+				JWE: encryptRequest(t, deferredRequest{
+					TransactionID: "txn_id",
+					CredentialResponseEncryption: &credentialResponseEncryption{
+						JWK:           encJWK.Public(),
+						ContentEncAlg: goidc.ContentEncAlgA128GCM,
+					},
+				}, issuerEncJWK, goidc.ContentEncAlgA128GCM),
 			})
 			if err != nil {
 				t.Fatalf("deferredCredential() error = %v", err)

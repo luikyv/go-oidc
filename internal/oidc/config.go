@@ -70,6 +70,8 @@ type Configuration struct {
 	AuthnMethodSecretJWTSigAlgs             []goidc.SignatureAlgorithm
 	AuthnMethodAttestationJWTIssuerFunc     goidc.AttestationIssuerFunc
 	AuthnMethodAttestationJWTHTTPClientFunc goidc.HTTPClientFunc
+	AuthnMethodAttestationJWTSigAlgs        []goidc.SignatureAlgorithm
+	AuthnMethodAttestationJWTPoPSigAlgs     []goidc.SignatureAlgorithm
 
 	TokenEndpoint          string
 	OpaqueTokenFunc        goidc.OpaqueTokenFunc
@@ -275,10 +277,11 @@ type Configuration struct {
 	VCISelfJWTIssuerJWKSFunc             goidc.JWKSFunc
 	VCISelfJWTIssuerJWKSURI              string
 	VCISelfBatchSize                     int
-	VCISelfResponseEncEnabled            bool
-	VCISelfResponseEncRequired           bool
-	VCISelfResponseEncKeyAlgs            []goidc.KeyEncryptionAlgorithm
-	VCISelfResponseEncContentAlgs        []goidc.ContentEncryptionAlgorithm
+	VCISelfEncEnabled                    bool
+	VCISelfEncRequired                   bool
+	VCISelfEncJWKSFunc                   goidc.JWKSFunc
+	VCISelfEncKeyAlgs                    []goidc.KeyEncryptionAlgorithm
+	VCISelfEncContentAlgs                []goidc.ContentEncryptionAlgorithm
 	VCISelfResponseEncCompressionEnabled bool
 	VCISelfResponseEncCompressionAlgs    []goidc.CompressionAlgorithm
 	VCIExternalPreAuthCodeGrantEnabled   bool

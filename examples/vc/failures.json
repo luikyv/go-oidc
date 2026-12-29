@@ -1,0 +1,29 @@
+[
+    {
+        "test-name": "oid4vci-1_0-issuer-fail-invalid-nonce",
+        "variant": "*",
+        "configuration-filename": "*",
+        "current-block": " Verify Credential Endpoint Response",
+        "condition": "EnsureHttpStatusCodeIs400",
+        "expected-result": "failure",
+        "comment": "the issuer doesn't have a nonce endpoint yet, so the proof nonce isn't validated and the credential is issued"
+    },
+    {
+        "test-name": "oid4vci-1_0-issuer-fail-invalid-nonce",
+        "variant": "*",
+        "configuration-filename": "*",
+        "current-block": " Verify Credential Endpoint Response",
+        "condition": "VCIValidateNoUnknownKeysInCredentialErrorResponse",
+        "expected-result": "warning",
+        "comment": "the credential response is validated as an error response, so its credentials are unknown keys"
+    },
+    {
+        "test-name": "oid4vci-1_0-issuer-fail-invalid-nonce",
+        "variant": "*",
+        "configuration-filename": "*",
+        "current-block": " Verify Credential Endpoint Response",
+        "condition": "VCIValidateCredentialErrorResponse",
+        "expected-result": "failure",
+        "comment": "the credential response is validated as an error response, so error is missing"
+    }
+]

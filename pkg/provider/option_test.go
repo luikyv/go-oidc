@@ -2920,55 +2920,73 @@ func TestWithVCISelfNotification_RequiresHandler(t *testing.T) {
 	}
 }
 
-func TestWithVCISelfResponseEncryption(t *testing.T) {
+func TestWithVCISelfEncryption(t *testing.T) {
+	jwksFunc := func(ctx context.Context) (goidc.JSONWebKeySet, error) {
+		return goidc.JSONWebKeySet{}, nil
+	}
+
 	tests := []struct {
 		name        string
+		jwks        goidc.JWKSFunc
 		keyAlgs     []goidc.KeyEncryptionAlgorithm
 		contentAlgs []goidc.ContentEncryptionAlgorithm
-		opts        []VCISelfResponseEncryptionOption
+		opts        []VCISelfEncryptionOption
 		want        oidc.Configuration
 		wantErr     string
 	}{
 		{
 			name:        "success",
+			jwks:        jwksFunc,
 			keyAlgs:     []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP},
 			contentAlgs: []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM},
-			opts:        []VCISelfResponseEncryptionOption{WithVCISelfResponseEncryptionRequired()},
+			opts:        []VCISelfEncryptionOption{WithVCISelfEncryptionRequired()},
 			want: oidc.Configuration{
-				VCISelfResponseEncEnabled:     true,
-				VCISelfResponseEncKeyAlgs:     []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP},
-				VCISelfResponseEncContentAlgs: []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM},
-				VCISelfResponseEncRequired:    true,
+				VCISelfEncEnabled:     true,
+				VCISelfEncKeyAlgs:     []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP},
+				VCISelfEncContentAlgs: []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM},
+				VCISelfEncRequired:    true,
 			},
 		},
 		{
-			name:        "requires key encryption algorithm",
+			name:        "requires jwks",
+			keyAlgs:     []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP},
 			contentAlgs: []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM},
-			wantErr:     "at least one key encryption algorithm is required for VCI self response encryption",
+			wantErr:     "a jwks is required for VCI self encryption",
+		},
+		{
+			name:        "requires key encryption algorithm",
+			jwks:        jwksFunc,
+			contentAlgs: []goidc.ContentEncryptionAlgorithm{goidc.ContentEncAlgA128GCM},
+			wantErr:     "at least one key encryption algorithm is required for VCI self encryption",
 		},
 		{
 			name:    "requires content encryption algorithm",
+			jwks:    jwksFunc,
 			keyAlgs: []goidc.KeyEncryptionAlgorithm{goidc.KeyEncRSAOAEP},
-			wantErr: "at least one content encryption algorithm is required for VCI self response encryption",
+			wantErr: "at least one content encryption algorithm is required for VCI self encryption",
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			p := &Provider{}
-			err := WithVCISelfResponseEncryption(test.keyAlgs, test.contentAlgs, test.opts...)(p)
+			err := WithVCISelfEncryption(test.jwks, test.keyAlgs, test.contentAlgs, test.opts...)(p)
 			if test.wantErr != "" {
 				if err == nil {
-					t.Fatal("WithVCISelfResponseEncryption() error = nil, want non-nil")
+					t.Fatal("WithVCISelfEncryption() error = nil, want non-nil")
 				}
 				if got := err.Error(); got != test.wantErr {
-					t.Fatalf("WithVCISelfResponseEncryption() error = %q, want %q", got, test.wantErr)
+					t.Fatalf("WithVCISelfEncryption() error = %q, want %q", got, test.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("WithVCISelfResponseEncryption() error = %v", err)
+				t.Fatalf("WithVCISelfEncryption() error = %v", err)
 			}
+			if p.config.VCISelfEncJWKSFunc == nil {
+				t.Fatal("VCISelfEncJWKSFunc cannot be nil")
+			}
+			p.config.VCISelfEncJWKSFunc = nil
 			if diff := cmp.Diff(p.config, test.want); diff != "" {
 				t.Error(diff)
 			}

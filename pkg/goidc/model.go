@@ -35,6 +35,8 @@ type Configuration struct {
 	UserInfoSigAlgs                   []SignatureAlgorithm         `json:"userinfo_signing_alg_values_supported,omitempty"`
 	TokenAuthnMethods                 []AuthnMethod                `json:"token_endpoint_auth_methods_supported,omitempty"`
 	TokenAuthnSigAlgs                 []SignatureAlgorithm         `json:"token_endpoint_auth_signing_alg_values_supported,omitempty"`
+	ClientAttestationSigAlgs          []SignatureAlgorithm         `json:"client_attestation_signing_alg_values_supported,omitempty"`
+	ClientAttestationPoPSigAlgs       []SignatureAlgorithm         `json:"client_attestation_pop_signing_alg_values_supported,omitempty"`
 	JAREnabled                        bool                         `json:"request_parameter_supported,omitempty"`
 	JARRequired                       bool                         `json:"require_signed_request_object,omitempty"`
 	JARAlgs                           []SignatureAlgorithm         `json:"request_object_signing_alg_values_supported,omitempty"`
@@ -970,9 +972,6 @@ type AttestationIssuer struct {
 	JWKSURI string
 	// JWKS returns the issuer's JWKS when JWKSURI is not set.
 	JWKS JWKSFunc
-	// SigAlgs overrides the default supported signature algorithms
-	// when parsing attestation JWTs from this issuer.
-	SigAlgs []SignatureAlgorithm
 }
 
 // ClientAttestation holds what can be read from a client attestation before
