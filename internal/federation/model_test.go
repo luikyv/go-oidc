@@ -303,6 +303,55 @@ func TestTrustChain_Resolve_NamingConstraintsExcluded(t *testing.T) {
 	}
 }
 
+func TestTrustChain_Resolve_AllowedEntityTypes(t *testing.T) {
+	tests := []struct {
+		name string
+		// statement is the index of the subordinate statement that sets the
+		// constraint: 1 is issued by the intermediate, 2 by the anchor.
+		statement int
+	}{
+		{name: "set by the intermediate", statement: 1},
+		{name: "set by the anchor", statement: 2},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			chain := trustChain{
+				{
+					Issuer:    "https://client.example.com",
+					Subject:   "https://client.example.com",
+					Metadata:  metadata{OpenIDClient: &client.Meta{}},
+					ExpiresAt: 9999999999,
+				},
+				{
+					Issuer:    "https://intermediate.example.com",
+					Subject:   "https://client.example.com",
+					ExpiresAt: 9999999999,
+				},
+				{
+					Issuer:    "https://anchor.example.com",
+					Subject:   "https://intermediate.example.com",
+					ExpiresAt: 9999999999,
+				},
+				{
+					Issuer:    "https://anchor.example.com",
+					Subject:   "https://anchor.example.com",
+					ExpiresAt: 9999999999,
+				},
+			}
+			chain[test.statement].Constraints = &constraints{AllowedEntityTypes: []string{"openid_provider"}}
+
+			config, err := chain.resolve(oidctest.NewContext(t))
+			if err != nil {
+				t.Fatalf("resolve() error = %v", err)
+			}
+			if config.Metadata.OpenIDClient != nil {
+				t.Error("openid_relying_party metadata must be removed when allowed_entity_types is [openid_provider]")
+			}
+		})
+	}
+}
+
 func TestTrustChain_Resolve_ExpiresAtPropagation(t *testing.T) {
 	chain := trustChain{
 		{

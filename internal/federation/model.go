@@ -152,6 +152,16 @@ func (chain trustChain) resolve(ctx oidc.Context) (entityStatement, error) {
 					}
 				}
 			}
+
+			// [OpenID Fed 1.0 §6.2.3] Entity types that aren't allowed are removed from the subject's metadata.
+			if allowedEntityTypes := constraints.AllowedEntityTypes; allowedEntityTypes != nil {
+				if !slices.Contains(allowedEntityTypes, "openid_relying_party") {
+					config.Metadata.OpenIDClient = nil
+				}
+				if !slices.Contains(allowedEntityTypes, "openid_provider") {
+					config.Metadata.OpenIDProvider = nil
+				}
+			}
 		}
 
 		if subStatement.MetadataPolicy == nil {
@@ -165,18 +175,6 @@ func (chain trustChain) resolve(ctx oidc.Context) (entityStatement, error) {
 
 		if err := policy.Validate(); err != nil {
 			return entityStatement{}, goidc.WrapError(goidc.ErrorCodeInvalidTrustChain, "invalid trust chain", err)
-		}
-	}
-
-	// [OpenID Fed 1.0 §6.2.3].
-	if constraints := chain.firstSubordinateStatement().Constraints; constraints != nil {
-		if allowedEntityTypes := constraints.AllowedEntityTypes; allowedEntityTypes != nil {
-			if !slices.Contains(allowedEntityTypes, "openid_relying_party") {
-				config.Metadata.OpenIDClient = nil
-			}
-			if !slices.Contains(allowedEntityTypes, "openid_provider") {
-				config.Metadata.OpenIDProvider = nil
-			}
 		}
 	}
 

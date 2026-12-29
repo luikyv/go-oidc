@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/luikyv/go-oidc/internal/client"
+	"github.com/luikyv/go-oidc/internal/dpop"
 	"github.com/luikyv/go-oidc/internal/oidc"
 	"github.com/luikyv/go-oidc/internal/strutil"
 	"github.com/luikyv/go-oidc/internal/timeutil"
@@ -81,15 +82,13 @@ func generateRefreshToken(ctx oidc.Context, req request) (response, error) {
 			grant.RefreshTokenExpiresAt = 0
 		}
 	}
-	// Re-derive the token binding thumbprints from the current request.
-	// Only grants already bound to DPoP or TLS are updated; unbound grants stay unbound.
-	// The new values will match the originals during proof of possession (validation
-	// ensures this), but the explicit assignment keeps the intent clear.
-	if grant.JWKThumbprint != "" {
-		grant.JWKThumbprint = dpopThumbprint(ctx)
+	// Bind the grant to the request's DPoP key and client certificate, which
+	// validateRefreshTokenBinding and validateRefreshTokenPoP have checked.
+	if thumbprint := dpopThumbprint(ctx); thumbprint != "" {
+		grant.JWKThumbprint = thumbprint
 	}
-	if grant.CertThumbprint != "" {
-		grant.CertThumbprint = tlsThumbprint(ctx)
+	if thumbprint := tlsThumbprint(ctx); thumbprint != "" {
+		grant.CertThumbprint = thumbprint
 	}
 	if err := ctx.HandleGrant(goidc.GrantRefreshToken, grant); err != nil {
 		return response{}, fmt.Errorf("could not handle grant: %w", err)
@@ -132,6 +131,14 @@ func generateRefreshToken(ctx oidc.Context, req request) (response, error) {
 }
 
 func validateRefreshTokenBinding(ctx oidc.Context, c *goidc.Client, cnf goidc.TokenConfirmation) error {
+	// A grant issued without DPoP becomes bound to the key of the first DPoP
+	// proof sent to refresh it, so the proof must be valid.
+	if dpopJWT, ok := dpop.JWT(ctx); ok && ctx.DPoPEnabled && cnf.JWKThumbprint == "" {
+		if err := dpop.ValidateJWT(ctx, dpopJWT, dpop.ValidationOptions{}); err != nil {
+			return err
+		}
+	}
+
 	// For public clients, tokens are bound to the mechanism specified when
 	// issuing the first token.
 	// In that case proof of possession is verified instead of token binding.
