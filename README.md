@@ -120,6 +120,7 @@ Verify the setup at http://localhost/.well-known/openid-configuration.
 - [OpenID Federation](#openid-federation)
 - [Form Post Response Mode](#form-post-response-mode)
 - [Developer Notes](#developer-notes)
+- [OpenID for Verifiable Credential Issuance](#openid-for-verifiable-credential-issuance-oidc4vci)
 
 ## Running the Provider
 
@@ -1247,4 +1248,42 @@ For example, changing supported signing algorithms requires matching signing key
 
 ### Transactional Operations
 
-## OpenID For Verifiable Credentials Issuance (OIDC4VCI)
+## [OpenID for Verifiable Credential Issuance (OIDC4VCI)](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0-final.html)
+
+`provider.WithVCI` makes the provider a credential issuer. Each credential
+configuration has an `Issue` function that builds the credential.
+
+```go
+op, _ := provider.New(
+  ...,
+  provider.WithVCI(
+    provider.WithVCISelf(
+      []goidc.VCConfiguration{{
+        ID:     "identity_credential",
+        Format: goidc.VCFormatDCSDJWT,
+        Type:   "https://issuer.example.com/identity_credential",
+        Scope:  identityScope,
+        Issue: func(ctx context.Context, grant *goidc.Grant, opts goidc.VCIssuanceOptions) (string, error) {
+          return credential, nil
+        },
+      }},
+      provider.WithVCISelfJWTIssuer(provider.WithVCISelfJWTIssuerJWKS(credentialJWKSFunc)),
+    ),
+  ),
+  ...,
+)
+```
+
+The provider publishes the credential issuer metadata at
+`/.well-known/openid-credential-issuer`, and wallets request credentials at
+`/credential`.
+
+Other features have their own options:
+- Pre-authorized code grant: `provider.WithVCISelfPreAuthCodeGrant` and `op.CreatePreAuthCodeGrant`.
+- Batch issuance: `provider.WithVCISelfBatchIssuance`.
+- Deferred issuance: `provider.WithVCISelfDeferred`.
+- Notifications: `provider.WithVCISelfNotification`.
+- Request and response encryption: `provider.WithVCISelfEncryption`.
+- Credential issuers hosted elsewhere: `provider.WithVCIExternal`.
+
+See [examples/vc](examples/vc) for a full example.
