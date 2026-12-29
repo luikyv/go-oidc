@@ -8,10 +8,12 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-jose/go-jose/v4"
@@ -1088,6 +1090,33 @@ func TestAuthenticated(t *testing.T) {
 					Method: http.MethodPost, URI: ctx.Host + "/token",
 				})
 				ctx.Request.Header.Set(goidc.HeaderDPoP, dpopJWT)
+				return ctx, nil
+			},
+			wantErr: goidc.ErrorCodeInvalidClient,
+		},
+		{
+			name: "attestation combined mode dpop invalid signature",
+			setup: func(t *testing.T) (oidc.Context, func(*testing.T)) {
+				ctx, c, issuerKey, clientKey := setUpAttestationAuthn(t)
+				ctx.DPoPEnabled = true
+				ctx.DPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
+				ctx.Request.Method = http.MethodPost
+				ctx.Request.RequestURI = "/token"
+
+				cnfJWK := jose.JSONWebKey{Key: clientKey.Public(), Algorithm: string(goidc.SigAlgES256)}
+				attestation := oidctest.SignWithOptions(t, map[string]any{
+					goidc.ClaimIssuer: "https://attester.example.com", goidc.ClaimSubject: c.ID,
+					goidc.ClaimExpiry: timeutil.TimestampNow() + 300, "cnf": map[string]any{"jwk": cnfJWK},
+				}, issuerKey, (&jose.SignerOptions{}).WithType("oauth-client-attestation+jwt"))
+				ctx.Request.Header.Set("Oauth-Client-Attestation", attestation)
+
+				// DPoP proof carrying the attestation key, but not signed by it.
+				dpopJWT, _ := oidctest.DPoPProof(t, oidctest.DPoPProofOptions{
+					Method: http.MethodPost, URI: ctx.Host + "/token", Key: clientKey,
+				})
+				parts := strings.Split(dpopJWT, ".")
+				parts[2] = base64.RawURLEncoding.EncodeToString(make([]byte, 64))
+				ctx.Request.Header.Set(goidc.HeaderDPoP, strings.Join(parts, "."))
 				return ctx, nil
 			},
 			wantErr: goidc.ErrorCodeInvalidClient,

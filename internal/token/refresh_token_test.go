@@ -2,11 +2,18 @@ package token
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
+	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/luikyv/go-oidc/internal/oidc"
@@ -508,6 +515,194 @@ func TestGenerateRefreshToken(t *testing.T) {
 			wantErr:  goidc.ErrorCodeInvalidToken,
 			validate: func(t *testing.T, _ oidc.Context, _ response, _ *goidc.Client, _ *goidc.Grant) {},
 		},
+		{
+			name: "unbound grant stays unbound without a dpop proof",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				ctx.DPoPEnabled = true
+				ctx.DPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
+				return ctx, req, c, grant
+			},
+			validate: func(t *testing.T, ctx oidc.Context, resp response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].JWKThumbprint != "" {
+					t.Errorf("grant.JWKThumbprint = %q, want empty", grants[0].JWKThumbprint)
+				}
+				if resp.TokenType != goidc.TokenTypeBearer {
+					t.Errorf("resp.TokenType = %q, want %q", resp.TokenType, goidc.TokenTypeBearer)
+				}
+			},
+		},
+		{
+			name: "unbound grant is bound to dpop",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				ctx.DPoPEnabled = true
+				ctx.DPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
+				ctx.Request.Method = http.MethodPost
+				ctx.Request.RequestURI = "/token"
+				dpopJWT, _ := oidctest.DPoPProof(t, oidctest.DPoPProofOptions{Method: http.MethodPost, URI: ctx.Host + "/token"})
+				ctx.Request.Header.Set(goidc.HeaderDPoP, dpopJWT)
+				return ctx, req, c, grant
+			},
+			validate: func(t *testing.T, ctx oidc.Context, resp response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].JWKThumbprint != dpopThumbprint(ctx) {
+					t.Errorf("grant.JWKThumbprint = %q, want %q", grants[0].JWKThumbprint, dpopThumbprint(ctx))
+				}
+				if resp.TokenType != goidc.TokenTypeDPoP {
+					t.Errorf("resp.TokenType = %q, want %q", resp.TokenType, goidc.TokenTypeDPoP)
+				}
+
+				claims, err := oidctest.SafeClaims(resp.AccessToken, oidctest.PrivateJWKS(t, ctx).Keys[0])
+				if err != nil {
+					t.Fatalf("error parsing claims: %v", err)
+				}
+				if diff := cmp.Diff(claims["cnf"], map[string]any{"jkt": grants[0].JWKThumbprint}); diff != "" {
+					t.Error(diff)
+				}
+			},
+		},
+		{
+			name: "unbound grant of a public client is bound to dpop",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				c.TokenAuthnMethod = goidc.AuthnMethodNone
+				ctx.Request.PostForm = map[string][]string{
+					"client_id": {c.ID},
+				}
+				ctx.DPoPEnabled = true
+				ctx.DPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
+				ctx.Request.Method = http.MethodPost
+				ctx.Request.RequestURI = "/token"
+				dpopJWT, _ := oidctest.DPoPProof(t, oidctest.DPoPProofOptions{Method: http.MethodPost, URI: ctx.Host + "/token"})
+				ctx.Request.Header.Set(goidc.HeaderDPoP, dpopJWT)
+				return ctx, req, c, grant
+			},
+			validate: func(t *testing.T, ctx oidc.Context, resp response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].JWKThumbprint != dpopThumbprint(ctx) {
+					t.Errorf("grant.JWKThumbprint = %q, want %q", grants[0].JWKThumbprint, dpopThumbprint(ctx))
+				}
+				if resp.TokenType != goidc.TokenTypeDPoP {
+					t.Errorf("resp.TokenType = %q, want %q", resp.TokenType, goidc.TokenTypeDPoP)
+				}
+			},
+		},
+		{
+			name: "unbound grant with an invalid dpop proof",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				ctx.DPoPEnabled = true
+				ctx.DPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
+				ctx.Request.Method = http.MethodPost
+				ctx.Request.RequestURI = "/token"
+				dpopJWT, _ := oidctest.DPoPProof(t, oidctest.DPoPProofOptions{Method: http.MethodPost, URI: ctx.Host + "/token"})
+				// Replace the signature so the proof carries a key its signer doesn't hold.
+				parts := strings.Split(dpopJWT, ".")
+				parts[2] = base64.RawURLEncoding.EncodeToString(make([]byte, 64))
+				ctx.Request.Header.Set(goidc.HeaderDPoP, strings.Join(parts, "."))
+				return ctx, req, c, grant
+			},
+			wantErr:         goidc.ErrorCodeInvalidRequest,
+			wantDescription: "invalid DPoP proof",
+			validate: func(t *testing.T, ctx oidc.Context, _ response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].JWKThumbprint != "" {
+					t.Errorf("grant.JWKThumbprint = %q, want empty", grants[0].JWKThumbprint)
+				}
+			},
+		},
+		{
+			name: "unbound grant with a replayed dpop proof",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				ctx.DPoPEnabled = true
+				ctx.DPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
+				ctx.Request.Method = http.MethodPost
+				ctx.Request.RequestURI = "/token"
+				ctx.ConsumeJTIFunc = func(context.Context, string) error {
+					return errors.New("the jti was already used")
+				}
+				dpopJWT, _ := oidctest.DPoPProof(t, oidctest.DPoPProofOptions{Method: http.MethodPost, URI: ctx.Host + "/token"})
+				ctx.Request.Header.Set(goidc.HeaderDPoP, dpopJWT)
+				return ctx, req, c, grant
+			},
+			wantErr:         goidc.ErrorCodeInvalidRequest,
+			wantDescription: "invalid DPoP proof",
+			validate: func(t *testing.T, ctx oidc.Context, _ response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].JWKThumbprint != "" {
+					t.Errorf("grant.JWKThumbprint = %q, want empty", grants[0].JWKThumbprint)
+				}
+			},
+		},
+		{
+			name: "unbound grant stays unbound when dpop is disabled",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				ctx.Request.Method = http.MethodPost
+				ctx.Request.RequestURI = "/token"
+				dpopJWT, _ := oidctest.DPoPProof(t, oidctest.DPoPProofOptions{Method: http.MethodPost, URI: ctx.Host + "/token"})
+				ctx.Request.Header.Set(goidc.HeaderDPoP, dpopJWT)
+				return ctx, req, c, grant
+			},
+			validate: func(t *testing.T, ctx oidc.Context, resp response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].JWKThumbprint != "" {
+					t.Errorf("grant.JWKThumbprint = %q, want empty", grants[0].JWKThumbprint)
+				}
+				if resp.TokenType != goidc.TokenTypeBearer {
+					t.Errorf("resp.TokenType = %q, want %q", resp.TokenType, goidc.TokenTypeBearer)
+				}
+			},
+		},
+		{
+			name: "unbound grant is bound to mtls",
+			setup: func() (oidc.Context, request, *goidc.Client, *goidc.Grant) {
+				ctx, req, c, grant := setup(t)
+				ctx.MTLSTokenBindingEnabled = true
+				ctx.ClientCertFunc = func(context.Context) (*x509.Certificate, error) {
+					return &x509.Certificate{Raw: []byte("test_client_cert")}, nil
+				}
+				return ctx, req, c, grant
+			},
+			validate: func(t *testing.T, ctx oidc.Context, resp response, _ *goidc.Client, _ *goidc.Grant) {
+				grants := oidctest.Grants(t, ctx)
+				if len(grants) != 1 {
+					t.Fatalf("len(grants) = %d, want 1", len(grants))
+				}
+				if grants[0].CertThumbprint != tlsThumbprint(ctx) {
+					t.Errorf("grant.CertThumbprint = %q, want %q", grants[0].CertThumbprint, tlsThumbprint(ctx))
+				}
+
+				claims, err := oidctest.SafeClaims(resp.AccessToken, oidctest.PrivateJWKS(t, ctx).Keys[0])
+				if err != nil {
+					t.Fatalf("error parsing claims: %v", err)
+				}
+				if diff := cmp.Diff(claims["cnf"], map[string]any{"x5t#S256": grants[0].CertThumbprint}); diff != "" {
+					t.Error(diff)
+				}
+			},
+		},
 	}
 
 	for _, test := range tests {
@@ -538,4 +733,113 @@ func TestGenerateRefreshToken(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestGenerateRefreshToken_AttestationDPoP covers a client that authenticates
+// with an attestation and proves possession of its key with the DPoP proof
+// instead of the attestation PoP, while refreshing an unbound grant.
+func TestGenerateRefreshToken_AttestationDPoP(t *testing.T) {
+	setup := func(t *testing.T) (oidc.Context, *ecdsa.PrivateKey) {
+		t.Helper()
+
+		ctx := oidctest.NewContext(t)
+		ctx.AuthnMethods = []goidc.AuthnMethod{goidc.AuthnMethodAttestationJWT}
+		ctx.AuthnMethodAttestationJWTSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgRS256}
+		ctx.JWTLifetimeSecs = 600
+		ctx.DPoPEnabled = true
+		ctx.DPoPSigAlgs = []goidc.SignatureAlgorithm{goidc.SigAlgES256}
+		ctx.RefreshTokenManager = oidctest.Manager(t, ctx)
+		ctx.RefreshTokenFunc = func(context.Context) string { return strutil.Random(30) }
+		ctx.Request.Method = http.MethodPost
+		ctx.Request.RequestURI = "/token"
+
+		issuerKey := oidctest.PrivateRS256JWK(t, "issuer_key", goidc.KeyUsageSignature)
+		ctx.AuthnMethodAttestationJWTIssuerFunc = func(context.Context, goidc.ClientAttestation, *goidc.Client) (goidc.AttestationIssuer, error) {
+			return goidc.AttestationIssuer{
+				Issuer: "https://attester.example.com",
+				JWKS: func(context.Context) (goidc.JSONWebKeySet, error) {
+					return goidc.JSONWebKeySet{Keys: []goidc.JSONWebKey{issuerKey.Public()}}, nil
+				},
+			}, nil
+		}
+
+		c := &goidc.Client{
+			ID: "attested_client",
+			ClientMeta: goidc.ClientMeta{
+				TokenAuthnMethod: goidc.AuthnMethodAttestationJWT,
+				GrantTypes:       []goidc.GrantType{goidc.GrantRefreshToken},
+				ScopeIDs:         oidctest.Scope1.ID,
+			},
+		}
+		ctx.StaticClients = append(ctx.StaticClients, c)
+
+		clientKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attestation := oidctest.SignWithOptions(t, map[string]any{
+			goidc.ClaimIssuer:  "https://attester.example.com",
+			goidc.ClaimSubject: c.ID,
+			goidc.ClaimExpiry:  timeutil.TimestampNow() + 300,
+			"cnf": map[string]any{
+				"jwk": jose.JSONWebKey{Key: clientKey.Public(), Algorithm: string(goidc.SigAlgES256)},
+			},
+		}, issuerKey, (&jose.SignerOptions{}).WithType("oauth-client-attestation+jwt"))
+		ctx.Request.Header.Set("Oauth-Client-Attestation", attestation)
+
+		now := timeutil.TimestampNow()
+		if err := ctx.SaveGrant(&goidc.Grant{
+			RefreshToken:          testRefreshToken,
+			RefreshTokenExpiresAt: now + 60,
+			CreatedAt:             now,
+			Subject:               "random_user",
+			ClientID:              c.ID,
+			Scopes:                c.ScopeIDs,
+			Store:                 make(map[string]any),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		return ctx, clientKey
+	}
+
+	req := request{grantType: goidc.GrantRefreshToken, refreshToken: testRefreshToken}
+
+	t.Run("dpop proof signed by the attestation key", func(t *testing.T) {
+		ctx, clientKey := setup(t)
+		dpopJWT, _ := oidctest.DPoPProof(t, oidctest.DPoPProofOptions{
+			Method: http.MethodPost, URI: ctx.Host + "/token", Key: clientKey,
+		})
+		ctx.Request.Header.Set(goidc.HeaderDPoP, dpopJWT)
+
+		resp, err := generateToken(ctx, req)
+		if err != nil {
+			t.Fatalf("generateToken() error = %v", err)
+		}
+		if resp.TokenType != goidc.TokenTypeDPoP {
+			t.Errorf("resp.TokenType = %q, want %q", resp.TokenType, goidc.TokenTypeDPoP)
+		}
+	})
+
+	t.Run("dpop proof with a forged signature", func(t *testing.T) {
+		ctx, clientKey := setup(t)
+		dpopJWT, _ := oidctest.DPoPProof(t, oidctest.DPoPProofOptions{
+			Method: http.MethodPost, URI: ctx.Host + "/token", Key: clientKey,
+		})
+		// Keep the attestation key in the header, but drop the signature made with it.
+		parts := strings.Split(dpopJWT, ".")
+		parts[2] = base64.RawURLEncoding.EncodeToString(make([]byte, 64))
+		ctx.Request.Header.Set(goidc.HeaderDPoP, strings.Join(parts, "."))
+
+		_, err := generateToken(ctx, req)
+		var oidcErr goidc.Error
+		if !errors.As(err, &oidcErr) || oidcErr.Code != goidc.ErrorCodeInvalidClient {
+			t.Fatalf("error = %v, want code %q", err, goidc.ErrorCodeInvalidClient)
+		}
+
+		grants := oidctest.Grants(t, ctx)
+		if len(grants) != 1 || grants[0].JWKThumbprint != "" {
+			t.Errorf("the grant must stay unbound")
+		}
+	})
 }

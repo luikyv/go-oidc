@@ -625,9 +625,8 @@ func authenticateAttestationJWT(ctx oidc.Context, c *goidc.Client, authnCtx Auth
 				errors.New(headerAttestionPoP+" or DPoP header is required"))
 		}
 
-		// Only verify the key match here. The full DPoP validation
-		// (signature, claims, jti) is handled by the existing DPoP flow
-		// to avoid consuming the jti twice.
+		// Only verify the key and the signature here. The claims and the jti
+		// are validated by the DPoP flow, so the jti isn't consumed twice.
 		parsedDPoP, err := jwt.ParseSigned(dpopJWT, ctx.DPoPSigAlgs)
 		if err != nil {
 			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
@@ -642,6 +641,12 @@ func authenticateAttestationJWT(ctx oidc.Context, c *goidc.Client, authnCtx Auth
 		if !comparePublicKeys(parsedDPoP.Headers[0].JSONWebKey.Key, cnfJWK.Key) {
 			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
 				errors.New("the DPoP key does not match the attestation confirmation jwk"))
+		}
+
+		var dpopClaims jwt.Claims
+		if err := parsedDPoP.Claims(cnfJWK.Key, &dpopClaims); err != nil {
+			return goidc.WrapError(goidc.ErrorCodeInvalidClient, "invalid client",
+				fmt.Errorf("could not verify the DPoP proof signature: %w", err))
 		}
 
 		return nil
