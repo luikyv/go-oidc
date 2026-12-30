@@ -24,6 +24,8 @@ func TestInitLogout(t *testing.T) {
 		return idToken
 	}
 
+	expiredAt := timeutil.TimestampNow() - 60
+
 	tests := []struct {
 		name          string
 		setup         func(*testing.T) (oidc.Context, request)
@@ -240,7 +242,7 @@ func TestInitLogout(t *testing.T) {
 					goidc.ClaimAudience: client.ID,
 					goidc.ClaimSubject:  "random_user",
 					goidc.ClaimIssuedAt: timeutil.TimestampNow(),
-					goidc.ClaimExpiry:   timeutil.TimestampNow() - 60,
+					goidc.ClaimExpiry:   expiredAt,
 				})
 				return ctx, request{
 					ClientID: client.ID,
@@ -249,11 +251,16 @@ func TestInitLogout(t *testing.T) {
 					},
 				}
 			},
-			wantErr: true,
 			validate: func(t *testing.T, ctx oidc.Context) {
 				sessions := logoutSessions(t, ctx)
-				if len(sessions) != 0 {
-					t.Errorf("expected 0 logout sessions, got %d", len(sessions))
+				if len(sessions) != 1 {
+					t.Fatalf("expected 1 logout session, got %d", len(sessions))
+				}
+				if sessions[0].Status != goidc.StatusSuccess {
+					t.Errorf("session status = %q, want %q", sessions[0].Status, goidc.StatusSuccess)
+				}
+				if claims := sessions[0].IDTokenHintClaims; claims == nil || claims.ExpiresAt != expiredAt {
+					t.Errorf("id token hint claims = %+v, want exp %d", claims, expiredAt)
 				}
 			},
 		},

@@ -512,7 +512,7 @@ func (op *Provider) Introspect(ctx context.Context, tkn string) (goidc.TokenInfo
 // its claims as an [goidc.IDToken].
 func (op *Provider) IDToken(ctx context.Context, idToken string) (goidc.IDToken, error) {
 	oidcCtx := oidc.NewContext(ctx, &op.config)
-	return token.IDToken(oidcCtx, idToken)
+	return token.IDToken(oidcCtx, idToken, nil)
 }
 
 // GrantCIBARequest resolves an approved CIBA request into a grant and notifies

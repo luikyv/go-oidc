@@ -74,7 +74,7 @@ func initLogout(ctx oidc.Context, req request) error {
 	ls.PolicyID = policy.ID
 	if ls.IDTokenHint != "" {
 		// The ID token hint was already validated during request validation.
-		idTkn, _ := token.IDToken(ctx, ls.IDTokenHint)
+		idTkn, _ := token.IDToken(ctx, ls.IDTokenHint, &token.IDTokenValidationOptions{AllowExpired: true})
 		ls.IDTokenHintClaims = &idTkn
 	}
 
@@ -174,7 +174,9 @@ func validateIDTokenHint(ctx oidc.Context, req request, _ *goidc.Client) error {
 		return nil
 	}
 
-	idTkn, err := token.IDToken(ctx, req.IDTokenHint)
+	// [RP-Initiated Logout §2] The OP SHOULD accept an expired ID token as a
+	// hint. The logout policy can still refuse it based on IDTokenHintClaims.
+	idTkn, err := token.IDToken(ctx, req.IDTokenHint, &token.IDTokenValidationOptions{AllowExpired: true})
 	if err != nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid request", err)
 	}

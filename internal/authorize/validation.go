@@ -536,7 +536,7 @@ func validateIDTokenHintAsOptional(ctx oidc.Context, params goidc.AuthorizationP
 		return nil
 	}
 
-	idTkn, err := token.IDToken(ctx, params.IDTokenHint)
+	idTkn, err := token.IDToken(ctx, params.IDTokenHint, nil)
 	if err != nil {
 		return goidc.WrapError(goidc.ErrorCodeInvalidRequest, "invalid id_token_hint", err)
 	}

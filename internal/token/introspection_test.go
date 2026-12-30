@@ -601,3 +601,77 @@ func TestTokenInfoMarshalJSON_Inactive(t *testing.T) {
 		t.Errorf("inactive TokenInfo JSON = %s, want %s", got, want)
 	}
 }
+
+func TestIDToken(t *testing.T) {
+	now := timeutil.TimestampNow()
+
+	tests := []struct {
+		name    string
+		claims  func(oidc.Context) map[string]any
+		opts    *IDTokenValidationOptions
+		wantErr bool
+	}{
+		{
+			name: "valid",
+			claims: func(ctx oidc.Context) map[string]any {
+				return map[string]any{goidc.ClaimIssuer: ctx.Issuer(), goidc.ClaimExpiry: now + 60}
+			},
+		},
+		{
+			name: "expired",
+			claims: func(ctx oidc.Context) map[string]any {
+				return map[string]any{goidc.ClaimIssuer: ctx.Issuer(), goidc.ClaimExpiry: now - 60}
+			},
+			wantErr: true,
+		},
+		{
+			name: "expired allowed",
+			claims: func(ctx oidc.Context) map[string]any {
+				return map[string]any{goidc.ClaimIssuer: ctx.Issuer(), goidc.ClaimExpiry: now - 60}
+			},
+			opts: &IDTokenValidationOptions{AllowExpired: true},
+		},
+		{
+			name: "expired allowed with invalid issuer",
+			claims: func(_ oidc.Context) map[string]any {
+				return map[string]any{goidc.ClaimIssuer: "another_issuer", goidc.ClaimExpiry: now - 60}
+			},
+			opts:    &IDTokenValidationOptions{AllowExpired: true},
+			wantErr: true,
+		},
+		{
+			name: "expired allowed with issued at in the future",
+			claims: func(ctx oidc.Context) map[string]any {
+				return map[string]any{goidc.ClaimIssuer: ctx.Issuer(), goidc.ClaimExpiry: now - 60, goidc.ClaimIssuedAt: now + 600}
+			},
+			opts:    &IDTokenValidationOptions{AllowExpired: true},
+			wantErr: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := oidctest.NewContext(t)
+			claims := test.claims(ctx)
+			rawToken, err := ctx.Sign(claims, ctx.IDTokenDefaultSigAlg, nil)
+			if err != nil {
+				t.Fatalf("could not sign the id token: %v", err)
+			}
+
+			idToken, err := IDToken(ctx, rawToken, test.opts)
+			if test.wantErr {
+				if err == nil {
+					t.Fatal("expected an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if idToken.ExpiresAt != claims[goidc.ClaimExpiry] {
+				t.Errorf("ExpiresAt = %d, want %d", idToken.ExpiresAt, claims[goidc.ClaimExpiry])
+			}
+		})
+	}
+}
