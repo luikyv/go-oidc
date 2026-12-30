@@ -119,7 +119,7 @@ func initBackAuth(ctx oidc.Context, req request) (cibaResponse, error) {
 	as.ExpiresAt = timeutil.TimestampNow() + exp
 	if as.IDTokenHint != "" {
 		// The ID token hint was already validated during request validation.
-		idTkn, _ := token.IDToken(ctx, as.IDTokenHint)
+		idTkn, _ := token.IDToken(ctx, as.IDTokenHint, nil)
 		as.IDTokenHintClaims = &idTkn
 	}
 

@@ -168,7 +168,7 @@ func initAuth(ctx oidc.Context, req request) error {
 	as.ExpiresAt = timeutil.TimestampNow() + ctx.AuthTimeoutSecs
 	if as.IDTokenHint != "" {
 		// The ID token hint was already validated during request validation.
-		idTkn, _ := token.IDToken(ctx, as.IDTokenHint)
+		idTkn, _ := token.IDToken(ctx, as.IDTokenHint, nil)
 		as.IDTokenHintClaims = &idTkn
 	}
 

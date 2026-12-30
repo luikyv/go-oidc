@@ -232,8 +232,14 @@ func introspect(ctx oidc.Context, req queryRequest) (goidc.TokenInfo, error) {
 	return info, nil
 }
 
+type IDTokenValidationOptions struct {
+	// AllowExpired accepts an ID token whose exp has passed. The returned
+	// ExpiresAt keeps the original value.
+	AllowExpired bool
+}
+
 // IDToken parses and validates an ID token issued by this provider.
-func IDToken(ctx oidc.Context, rawToken string) (goidc.IDToken, error) {
+func IDToken(ctx oidc.Context, rawToken string, opts *IDTokenValidationOptions) (goidc.IDToken, error) {
 	parsedToken, err := jwt.ParseSigned(rawToken, ctx.IDTokenSigAlgs)
 	if err != nil {
 		return goidc.IDToken{}, fmt.Errorf("could not parse id token: %w", err)
@@ -254,6 +260,9 @@ func IDToken(ctx oidc.Context, rawToken string) (goidc.IDToken, error) {
 		return goidc.IDToken{}, fmt.Errorf("could not verify id token claims: %w", err)
 	}
 
+	if opts != nil && opts.AllowExpired {
+		claims.Expiry = nil
+	}
 	if err := claims.ValidateWithLeeway(jwt.Expected{
 		Issuer: ctx.Issuer(),
 	}, time.Duration(ctx.JWTLeewayTimeSecs)*time.Second); err != nil {
